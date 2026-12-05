@@ -45,6 +45,18 @@
   let hauteur = 0;
   let ratio = 1;
   let aRedessiner = true;
+  /* ---------- Cadence de rendu ----------
+     Le ciel ne bouge pas à la même vitesse à l'écran selon le champ et la vitesse du temps :
+     à 80° de champ et ×1, il avance de 0,04 px par seconde (1 image/s suffit), tandis qu'à
+     0,01° de champ il file de plusieurs centaines de pixels par seconde. On vise donc une
+     cadence qui garde un déplacement inférieur à PX_PAR_IMAGE entre deux images, plafonnée
+     à la fréquence de l'écran. Aucun calcul astronomique : juste la rotation sidérale. */
+  const PX_PAR_IMAGE = 0.22;   // déplacement toléré entre deux images, en pixels
+  const CADENCE_MAX = 60;      // plafond : au-delà, l'écran ne suit pas
+  const ROTATION_SIDERALE = 15.041 / 3600; // degrés de ciel par seconde simulée
+  let cadence = 0;             // images par seconde utiles (0 = pas de rafraîchissement continu)
+  let derniereImage = 0;
+  let coutImage = 6;           // durée lissée d'une image (ms), pour ne pas viser l'impossible
   const position = lirePosition();
   const reglages = lireReglages();
 
@@ -2097,27 +2109,44 @@ void main() {
   chargerProfond();
   chargerPanorama();
   chargerVoieLactee();
+  /* Combien d'images par seconde faut-il pour que le défilement du ciel reste fluide ?
+     On convertit la rotation sidérale en pixels d'écran, puis on borne à la fréquence utile. */
+  function cadenceUtile() {
+    if (!hauteur || !vitesse) return 0;
+    const echelle = (hauteur / 2) / (2 * Math.tan((vue.fov * RAD) / 4));
+    const pxParSeconde = ROTATION_SIDERALE * Math.abs(vitesse) * RAD * echelle;
+    if (pxParSeconde <= PX_PAR_IMAGE) return 0;
+    /* Sur une machine lente, viser 60 images par seconde ne produirait que des saccades :
+       on plafonne aussi la cadence à ce que le temps de tracé permet réellement. */
+    const parCout = Math.max(1, Math.floor(1000 / (coutImage * 1.6)));
+    return borner(Math.ceil(pxParSeconde / PX_PAR_IMAGE), 1, Math.min(CADENCE_MAX, parCout));
+  }
+
   let dernierRythme = 0;
   (function boucle() {
     /* Une seule heure simulée pour toute l'image : voir aInstantFige. */
     aInstantFige(() => {
       avancerAnimation();
-      /* L'astre suivi reste au centre : il faut redessiner dès que sa position ou le champ change. */
-      if (astreSuivi && !animation && !centrage) {
-        const avantAz = vue.az, avantAlt = vue.alt;
-        if (suivreAstre()) {
-          const bouge = Math.abs(vue.az - avantAz) > 1e-6 || Math.abs(vue.alt - avantAlt) > 1e-6;
-          if (bouge) aRedessiner = true;
-          if (Math.abs(vitesse) > 0.05) aRedessiner = true; // le ciel défile : le suivi doit rester exact
-        }
-      }
+      /* L'astre suivi est recalé à chaque image : la caméra reste exactement sur lui, sans
+         qu'il soit besoin de redessiner plus souvent que l'écran ne le justifie (cadence). */
+      if (astreSuivi && !animation && !centrage) suivreAstre();
       verifierLimites();
-      if (Math.abs(vitesse) >= 30) { // le ciel bouge à vue d'œil : image et horloge rafraîchies en continu
-        const t = performance.now();
-        if (t - dernierRythme > 80) { dernierRythme = t; majHorloge(); }
-        aRedessiner = true;
+
+      const maintenantReel = performance.now();
+      /* Cadence nécessaire pour que le défilement du ciel reste fluide, plafonnée à l'écran. */
+      cadence = cadenceUtile();
+      /* Le seuil est légèrement en dessous de l'intervalle voulu : la gigue de l'écran ne doit
+         pas faire sauter une image et retomber à la moitié de la cadence. */
+      if (cadence > 0 && maintenantReel - derniereImage >= (1000 / cadence) * 0.9) aRedessiner = true;
+      if (Math.abs(vitesse) >= 30) { // le ciel file : l'horloge suit sans attendre la seconde pleine
+        if (maintenantReel - dernierRythme > 80) { dernierRythme = maintenantReel; majHorloge(); }
       }
-      if (aRedessiner) dessiner();
+      if (aRedessiner) {
+        dessiner();
+        derniereImage = maintenantReel;
+        const duree = performance.now() - maintenantReel;
+        if (duree > 0 && duree < 200) coutImage = coutImage * 0.8 + duree * 0.2;
+      }
       if (resoudrePret && panoramaTermine && voieTerminee && etoiles.n > 0) { resoudrePret(); resoudrePret = null; }
     });
     requestAnimationFrame(boucle);

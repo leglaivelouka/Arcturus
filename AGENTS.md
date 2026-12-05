@@ -15,3 +15,7 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     0,35 ms d'écart entre le calcul de la caméra et le tracé déplaçait l'astre de plusieurs degrés.
   - Un appui sur le ciel (`arreterSuivi`) rend la vue libre ; fermer la fiche ne l'arrête pas.
 - `outils/paquet.sh` : ZIP des seuls fichiers modifiés, `hyg_v42.csv` et `.git` exclus.
+  - Cadence de rendu adaptative (`PX_PAR_IMAGE`, `cadenceUtile`, `coutImage`) : le ciel est redessiné
+    au rythme nécessaire pour que son défilement reste fluide (jusqu'à 60 fps à fort zoom), et non
+    plus une fois par seconde. À 40° et ×1, le déplacement réel est de 0,08 px/s : aucun redessin continu.
+    La cadence est aussi plafonnée par le coût mesuré du tracé, pour ne pas saccader sur machine lente.
