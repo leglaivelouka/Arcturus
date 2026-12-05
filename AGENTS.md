@@ -9,3 +9,9 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
 - `js/planete-rendu.js` : rendu rapproché partagé (planètes, Lune, Soleil). Taille apparente, phase,
   axe de rotation et anneaux calculés via Astronomy ; bandes/taches/cratères procéduraux (vue d'artiste).
 - `data/*.json` : catalogues générés par les pages de `outils/` depuis `hyg_v42.csv`.
+  - « Centrer sur l'objet » ne change jamais le champ et garde l'astre au centre (`astreSuivi`,
+    `cibleCentrage`, `suivreAstre`) : cible relue à chaque image, donc valable à toute vitesse du temps.
+  - `aInstantFige` / `instantImage` : une seule heure simulée par image. Indispensable : à ×10⁶,
+    0,35 ms d'écart entre le calcul de la caméra et le tracé déplaçait l'astre de plusieurs degrés.
+  - Un appui sur le ciel (`arreterSuivi`) rend la vue libre ; fermer la fiche ne l'arrête pas.
+- `outils/paquet.sh` : ZIP des seuls fichiers modifiés, `hyg_v42.csv` et `.git` exclus.

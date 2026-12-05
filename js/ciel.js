@@ -1045,6 +1045,13 @@ void main() {
   }
 
   function dessiner() {
+    /* Un seul instant pour toute l'image, même si dessiner() est appelé hors de la boucle
+       (redimensionnement, retour au premier plan...). */
+    if (instantImage === null) return aInstantFige(dessinerImage);
+    return dessinerImage();
+  }
+
+  function dessinerImage() {
     aRedessiner = false;
     if (astreSuivi && !animation && !centrage) suivreAstre();
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -1181,7 +1188,19 @@ void main() {
   const curseurHeure = $("curseur-heure");
   let glisseHeure = false; // vrai tant que l'utilisateur manipule le curseur
 
-  function heureSimulee() { return new Date(tempsSimMs()); }
+  /* Instant figé pendant le calcul d'une image. À grande vitesse du temps, deux appels
+     successifs à Date.now() tombent sur deux instants différents : la caméra visait alors
+     l'astre à l'instant T et le ciel était dessiné à T + quelques dixièmes de ms, ce qui
+     suffisait à faire dériver l'astre de plusieurs degrés. Une seule heure par image règle ça. */
+  let instantImage = null;
+  function heureSimulee() { return new Date(instantImage !== null ? instantImage : tempsSimMs()); }
+
+  /* Exécute fn avec une heure simulée figée (celle de l'image en cours s'il y en a une). */
+  function aInstantFige(fn) {
+    if (instantImage !== null) return fn();
+    instantImage = tempsSimMs();
+    try { return fn(); } finally { instantImage = null; }
+  }
 
   function majHorloge() {
     const d = heureSimulee();
@@ -2005,7 +2024,9 @@ void main() {
       const s = Astro.positionSoleil(date);
       return s ? Astro.versHorizon(s.ra, s.dec, position.lat, lst) : null;
     }
-    if (astreSuivi.position) return astreSuivi.position;
+    /* Étoile ou objet du ciel profond : la fiche garde la fonction de position, qui dépend
+       de l'heure. Elle reste valable après la fermeture, et l'objet tourne avec le ciel. */
+    if (astreSuivi.fiche) return astreSuivi.fiche.position(date);
     return null;
   }
 
@@ -2040,13 +2061,13 @@ void main() {
   function arreterSuivi() { astreSuivi = null; }
 
   /* Mémorise l'astre cliqué pour le garder au centre de l'écran.
-     Les coordonnées sont figées pour une étoile ou un objet du ciel profond : la cible reste
-     valable même si la fiche se ferme. */
+     Pour une étoile ou un objet du ciel profond, on garde la fiche elle-même : sa fonction
+     position(date) survit à la fermeture de la fiche et suit la rotation du ciel. */
   function suivreSelection() {
     if (!selection) { astreSuivi = null; return; }
     astreSuivi = { genre: selection.genre, id: selection.id || null };
-    if ((selection.genre === "etoile" || selection.genre === "profond") && ficheCourante) {
-      astreSuivi.position = ficheCourante.position(heureSimulee()).slice();
+    if (selection.genre === "etoile" || selection.genre === "profond") {
+      astreSuivi.fiche = ficheCourante;
     }
   }
 
@@ -2078,24 +2099,27 @@ void main() {
   chargerVoieLactee();
   let dernierRythme = 0;
   (function boucle() {
-    avancerAnimation();
-    /* L'astre suivi reste au centre : il faut redessiner dès que sa position ou le champ change. */
-    if (astreSuivi && !animation && !centrage) {
-      const avantAz = vue.az, avantAlt = vue.alt;
-      if (suivreAstre()) {
-        const bouge = Math.abs(vue.az - avantAz) > 1e-6 || Math.abs(vue.alt - avantAlt) > 1e-6;
-        if (bouge) aRedessiner = true;
-        if (Math.abs(vitesse) > 0.05) aRedessiner = true; // le ciel défile : le suivi doit rester exact
+    /* Une seule heure simulée pour toute l'image : voir aInstantFige. */
+    aInstantFige(() => {
+      avancerAnimation();
+      /* L'astre suivi reste au centre : il faut redessiner dès que sa position ou le champ change. */
+      if (astreSuivi && !animation && !centrage) {
+        const avantAz = vue.az, avantAlt = vue.alt;
+        if (suivreAstre()) {
+          const bouge = Math.abs(vue.az - avantAz) > 1e-6 || Math.abs(vue.alt - avantAlt) > 1e-6;
+          if (bouge) aRedessiner = true;
+          if (Math.abs(vitesse) > 0.05) aRedessiner = true; // le ciel défile : le suivi doit rester exact
+        }
       }
-    }
-    verifierLimites();
-    if (Math.abs(vitesse) >= 30) { // le ciel bouge à vue d'œil : image et horloge rafraîchies en continu
-      const t = performance.now();
-      if (t - dernierRythme > 80) { dernierRythme = t; majHorloge(); }
-      aRedessiner = true;
-    }
-    if (aRedessiner) dessiner();
-    if (resoudrePret && panoramaTermine && voieTerminee && etoiles.n > 0) { resoudrePret(); resoudrePret = null; }
+      verifierLimites();
+      if (Math.abs(vitesse) >= 30) { // le ciel bouge à vue d'œil : image et horloge rafraîchies en continu
+        const t = performance.now();
+        if (t - dernierRythme > 80) { dernierRythme = t; majHorloge(); }
+        aRedessiner = true;
+      }
+      if (aRedessiner) dessiner();
+      if (resoudrePret && panoramaTermine && voieTerminee && etoiles.n > 0) { resoudrePret(); resoudrePret = null; }
+    });
     requestAnimationFrame(boucle);
   })();
 })();
