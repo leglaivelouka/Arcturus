@@ -6,7 +6,7 @@
   const CLE_POSITION = "arcturus.position";
   const CLE_REGLAGES = "arcturus.reglages";
   const POSITION_DEFAUT = { nom: "Paris", lat: 48.8566, lon: 2.3522 };
-  const FOV_MIN = 5;
+  const FOV_MIN = 0.004; // champ minimal : ~15 secondes d'arc, Mars devient un disque plein écran
   const FOV_MAX = 130;
   const REGLAGES_DEFAUT = {
     paysage: true, constellations: true, atmosphere: true, voieLactee: true, nuit: false, noms: true, lignes: false, grilleEquatoriale: false, ecliptique: false, galaxies: true, nebuleuses: true, amas: true, magLimite: 6.5,
@@ -29,6 +29,7 @@
   const canvasVoie = $("voielactee");
   const ctx = canvas.getContext("2d");
   const borner = (v, min, max) => Math.max(min, Math.min(max, v));
+  const LUMINOSITE_ETOILES = 0.8; // facteur appliqué à l'opacité des étoiles (1 = rendu d'origine)
 
   const vue = { az: 0, alt: 40, fov: 80 }; // direction du regard (degrés) et champ vertical
   // Temps simulé : à l'instant réel ancre.reel, l'heure simulée valait ancre.sim ; elle avance ensuite à la vitesse choisie.
@@ -495,6 +496,13 @@
     const p = versEcran(v, base, echelle, cx, cy);
     if (!p || p[0] < -80 || p[0] > largeur + 80 || p[1] < -80 || p[1] > hauteur + 80) return null;
     const rayon = 7 * boost;
+    const info = window.PlaneteRendu && window.PlaneteRendu.info("Sun", heureSimulee(), position);
+    const rayonReel = info ? Math.tan(info.rayonRad) * echelle : 0;
+    if (rayonReel > rayon * 1.6) {
+      /* Le disque dépasse la pastille : on passe à la texture (aucun halo : c'est le Soleil). */
+      dessinerDisque("Sun", "#fff6d6", p, rayonReel, rayon, heureSimulee());
+      return p;
+    }
     const halo = ctx.createRadialGradient(p[0], p[1], rayon * 0.6, p[0], p[1], rayon * 5);
     halo.addColorStop(0, "rgba(255, 236, 170, 0.75)");
     halo.addColorStop(1, "rgba(255, 220, 140, 0)");
@@ -925,6 +933,36 @@ void main() {
     ctx.restore();
   }
 
+  /* Disque d'une planète : simple pastille de loin, vraie texture calculée dès qu'il devient gros.
+     Renvoie le rayon dessiné, en pixels CSS. */
+  function dessinerDisque(id, couleur, p, rayonReel, rayonMin, date) {
+    const rendu = window.PlaneteRendu;
+    /* Sous ~3 px, le calcul de texture n'apporterait rien : la pastille suffit. */
+    if (rendu && rayonReel >= 3) {
+      const sprite = rendu.image(id, date, position, rayonReel, ratio);
+      if (sprite) {
+        const r = sprite.rayonCss * sprite.marge;
+        ctx.drawImage(sprite.canvas, p[0] - r, p[1] - r, r * 2, r * 2);
+        return sprite.rayonCss;
+      }
+    }
+    const rayon = Math.max(rayonMin, rayonReel);
+    if (couleur) ctx.fillStyle = couleur;
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], rayon, 0, DEUX_PI);
+    ctx.fill();
+    return rayon;
+  }
+
+  /* Rayon à l'écran d'un corps, en pixels CSS (taille apparente réelle). */
+  function rayonCorps(id, v, base, echelle) {
+    if (!window.PlaneteRendu) return 0;
+    const info = window.PlaneteRendu.info(id, heureSimulee(), position);
+    if (!info) return 0;
+    const zc = v[0] * base.f[0] + v[1] * base.f[1] + v[2] * base.f[2];
+    return Math.tan(info.rayonRad) * echelle * (2 / (1 + zc));
+  }
+
   function dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limite) {
     ctx.font = "12px Poppins, system-ui, sans-serif";
     ctx.textAlign = "left";
@@ -932,13 +970,13 @@ void main() {
 
     for (const pl of corps.planetes) {
       if (pl.mag > limite) continue;
-      const p = versEcran(Astro.versHorizon(pl.ra, pl.dec, position.lat, lstDeg), base, echelle, cx, cy);
+      const vp = Astro.versHorizon(pl.ra, pl.dec, position.lat, lstDeg);
+      const p = versEcran(vp, base, echelle, cx, cy);
       if (!surEcran(p)) continue;
-      const rayon = borner(3.6 - 0.5 * pl.mag, 2, 6.5) * boost;
-      ctx.fillStyle = pl.couleur;
-      ctx.beginPath();
-      ctx.arc(p[0], p[1], rayon, 0, DEUX_PI);
-      ctx.fill();
+      const zc = vp[0] * base.f[0] + vp[1] * base.f[1] + vp[2] * base.f[2];
+      const info = window.PlaneteRendu && window.PlaneteRendu.info(pl.id, heureSimulee(), position);
+      const rayonReel = info ? Math.tan(info.rayonRad) * echelle * (2 / (1 + zc)) : 0;
+      const rayon = dessinerDisque(pl.id, pl.couleur, p, rayonReel, borner(3.6 - 0.5 * pl.mag, 2, 6.5) * boost, heureSimulee());
       if (reglages.noms) {
         ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
         ctx.fillText(pl.nom, p[0] + rayon + 5, p[1] - 5);
@@ -950,7 +988,7 @@ void main() {
     const p = versEcran(vLune, base, echelle, cx, cy);
     if (!surEcran(p)) return;
     const zc = vLune[0] * base.f[0] + vLune[1] * base.f[1] + vLune[2] * base.f[2];
-    const rayon = Math.max(9, (RAYON_LUNE_UA / l.dist) * echelle * (2 / (1 + zc)));
+    const rayonReel = (RAYON_LUNE_UA / l.dist) * echelle * (2 / (1 + zc));
 
     // Direction du Soleil à l'écran : on projette un point voisin de la Lune, sur le grand cercle Lune -> Soleil.
     const ps = vSoleil[0] * vLune[0] + vSoleil[1] * vLune[1] + vSoleil[2] * vLune[2];
@@ -960,6 +998,15 @@ void main() {
     const pv = versEcran(voisin, base, echelle, cx, cy);
     const theta = pv ? Math.atan2(pv[1] - p[1], pv[0] - p[0]) : 0;
 
+    if (rayonReel > 12 && window.PlaneteRendu) {
+      const rayon = dessinerDisque("Moon", null, p, rayonReel, 9, heureSimulee());
+      if (reglages.noms) {
+        ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
+        ctx.fillText("Lune", p[0] + rayon + 5, p[1] - 5);
+      }
+      return;
+    }
+    const rayon = Math.max(9, rayonReel);
     dessinerLune(p[0], p[1], rayon, l.phase, theta);
     if (reglages.noms) {
       ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
@@ -1011,7 +1058,7 @@ void main() {
     const echelle = (hauteur / 2) / (2 * Math.tan((vue.fov * RAD) / 4));
     const cx = largeur / 2;
     const cy = hauteur / 2;
-    const boost = Math.pow(80 / vue.fov, 0.3);
+    const boost = Math.min(3, Math.pow(80 / vue.fov, 0.3));
 
     /* Matrice des objets au catalogue J2000 (précession incluse), de l'équatorial vers l'écran. */
     const Hz = Astro.matriceHorizon(position.lat, lstDeg);
@@ -1041,6 +1088,9 @@ void main() {
 
     /* Étoiles : même teinte qu'avant, mais un centre éclairci et un halo qui s'éteint. */
     const limite = reglages.atmosphere ? Astro.magnitudeLimite(hauteurSoleil, reglages.magLimite) : reglages.magLimite;
+    /* La Lune et les planètes restent visibles dans un ciel de jour ou au crépuscule : la limite
+       de magnitude du fond étoilé (qui tombe à −99 en plein jour) ne les concerne pas. */
+    const limiteCorps = reglages.magLimite;
     if (reglages.galaxies || reglages.nebuleuses || reglages.amas) dessinerProfond(MJ, echelle, cx, cy, limite);
     let couleur = "";
     let aspect = null;
@@ -1058,17 +1108,19 @@ void main() {
       if (sx < -28 || sx > largeur + 28 || sy < -28 || sy > hauteur + 28) continue;
 
       const rayon = Math.max(0.45, Math.min(4.2, 3.4 - 0.46 * mag)) * boost;
-      ctx.globalAlpha = Math.min(borner(1.25 - 0.13 * mag, 0.5, 1), borner(limite - mag + 0.5, 0, 1));
+      ctx.globalAlpha = Math.min(borner(1.25 - 0.13 * mag, 0.5, 1), borner(limite - mag + 0.5, 0, 1)) * LUMINOSITE_ETOILES;
       if (etoiles.couleur[i] !== couleur) {
         couleur = etoiles.couleur[i];
         aspect = aspectEtoile(couleur);
       }
       const d = rayon * 3.2;
       ctx.drawImage(aspect.sprite, sx - d, sy - d, d * 2, d * 2);
-      ctx.fillStyle = aspect.coeur;
-      ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(0.55, rayon * 0.38), 0, DEUX_PI);
-      ctx.fill();
+      if (vue.fov > 1) {
+        ctx.fillStyle = aspect.coeur;
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(0.55, rayon * 0.38), 0, DEUX_PI);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -1081,7 +1133,7 @@ void main() {
     if (astronomieOk) {
       try {
         corps = calculerCorps(maintenant);
-        dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limite);
+        dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limiteCorps);
       } catch (erreur) {
         astronomieOk = false;
         ajouterMessage("Planètes et Lune indisponibles : " + erreur.message);
@@ -1104,7 +1156,7 @@ void main() {
     }
 
     /* Mémorise la vue (pour retrouver l'astre touché) et repère l'astre sélectionné */
-    derniereVue = { maintenant, lstDeg, vSoleil, base, echelle, cx, cy, MJ, MH, limite, corps };
+    derniereVue = { maintenant, lstDeg, vSoleil, base, echelle, cx, cy, MJ, MH, limite, limiteCorps, corps };
     dessinerSelection(derniereVue);
 
     /* Sol (paysage) et points cardinaux */
@@ -1284,7 +1336,8 @@ void main() {
       const [a, b] = [...pointeurs.values()];
       const distance = Math.hypot(a.x - b.x, a.y - b.y);
       if (distancePrecedente > 0 && distance > 0) {
-        vue.fov = borner((vue.fov * distancePrecedente) / distance, FOV_MIN, FOV_MAX);
+        const facteur = Math.pow(distancePrecedente / distance, 0.75);
+        vue.fov = borner(vue.fov * facteur, FOV_MIN, FOV_MAX);
       }
       distancePrecedente = distance;
     }
@@ -1313,7 +1366,18 @@ void main() {
 
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
-    vue.fov = borner(vue.fov * Math.exp(e.deltaY * 0.001), FOV_MIN, FOV_MAX);
+    animation = null;
+    /* Sur une plage aussi large, un facteur constant par cran reste régulier.
+       On garde le point sous le curseur à peu près fixe en tournant légèrement la vue. */
+    const avant = vue.fov;
+    vue.fov = borner(avant * Math.exp(borner(e.deltaY, -180, 180) * 0.0018), FOV_MIN, FOV_MAX);
+    /* Le point du ciel sous le curseur ne bouge pas : le centre se décale d'autant. */
+    const delta = (avant - vue.fov) / hauteur;
+    if (delta && e.clientX !== undefined) {
+      const fact = Math.max(0.05, Math.cos(vue.alt * RAD));
+      vue.az = (((vue.az + ((e.clientX - largeur / 2) * delta) / fact) % 360) + 360) % 360;
+      vue.alt = borner(vue.alt - (e.clientY - hauteur / 2) * delta, -90, 90);
+    }
     aRedessiner = true;
   }, { passive: false });
 
@@ -1711,6 +1775,7 @@ void main() {
     selection = obj;
     $("fiche-titre").textContent = fiche.titre;
     $("fiche-sous").textContent = fiche.sous;
+    $("fiche-detail").hidden = !(obj && (obj.genre === "planete" || obj.genre === "lune" || obj.genre === "soleil"));
     const lien = $("fiche-savoir");
     lien.hidden = !fiche.wiki; // pas de lien pour une étoile faible sans nom ni numéro
     if (fiche.wiki) lien.href = urlWikipedia(fiche.wiki);
@@ -1728,6 +1793,7 @@ void main() {
     ficheCourante = null;
     selection = null;
     $("fiche").hidden = true;
+    $("fiche-detail").hidden = true;
     $("horloge").hidden = !$("panneau").hidden; // l'heure revient, sauf si le panneau est ouvert
     aRedessiner = true;
   }
@@ -1749,6 +1815,7 @@ void main() {
     const v = derniereVue;
     if (!v) return null;
     const { MJ, MH, echelle, cx, cy, base, lstDeg, limite } = v;
+    const limiteCorps = v.limiteCorps ?? limite;
     const cacheParSol = reglages.paysage; // sous l'horizon, le paysage cache l'astre
     let meilleur = null;
     let score = Infinity;
@@ -1767,10 +1834,12 @@ void main() {
       const pl = versEcran(vl, base, echelle, cx, cy);
       if (pl && !(cacheParSol && vl[2] < -0.01)) essayer(pl[0], pl[1], -12, 30, { genre: "lune" });
       for (const pt of v.corps.planetes) {
-        if (pt.mag > limite) continue;
+        if (pt.mag > limiteCorps) continue;
         const vp = Astro.versHorizon(pt.ra, pt.dec, position.lat, lstDeg);
         const pp = versEcran(vp, base, echelle, cx, cy);
-        if (pp && !(cacheParSol && vp[2] < -0.01)) essayer(pp[0], pp[1], pt.mag, 26, { genre: "planete", id: pt.id });
+        if (!pp || (cacheParSol && vp[2] < -0.01)) continue;
+        const rayon = rayonCorps(pt.id, vp, base, echelle);
+        essayer(pp[0], pp[1], pt.mag, Math.max(26, rayon * 1.35), { genre: "planete", id: pt.id });
       }
     }
 
@@ -1821,12 +1890,19 @@ void main() {
     if (!v.corps) return null;
     if (s.genre === "lune") {
       const l = v.corps.lune;
-      const p = versEcran(Astro.versHorizon(l.ra, l.dec, position.lat, lstDeg), base, echelle, cx, cy);
-      return p && [p[0], p[1], 22];
+      const vl = Astro.versHorizon(l.ra, l.dec, position.lat, lstDeg);
+      const p = versEcran(vl, base, echelle, cx, cy);
+      if (!p) return null;
+      const rayon = Math.max(11, rayonCorps("Moon", vl, base, echelle));
+      return [p[0], p[1], Math.max(22, rayon * 1.2)];
     }
     const pt = v.corps.planetes.find((c) => c.id === s.id);
-    const p = pt && versEcran(Astro.versHorizon(pt.ra, pt.dec, position.lat, lstDeg), base, echelle, cx, cy);
-    return p && [p[0], p[1], 14];
+    if (!pt) return null;
+    const vp = Astro.versHorizon(pt.ra, pt.dec, position.lat, lstDeg);
+    const p = versEcran(vp, base, echelle, cx, cy);
+    if (!p) return null;
+    const rayon = rayonCorps(pt.id, vp, base, echelle);
+    return [p[0], p[1], Math.max(14, rayon * 1.25)];
   }
 
   function dessinerSelection(v) {
@@ -1846,7 +1922,34 @@ void main() {
     const ah = Astro.azimutHauteur(ficheCourante.position(heureSimulee()));
     const d = ((ah.az - vue.az + 540) % 360) - 180;
     const fov1 = Math.min(vue.fov, 45);
-    animation = { t0: performance.now(), duree: 500, az0: vue.az, dAz: d, alt0: vue.alt, alt1: borner(ah.alt - 0.22 * fov1, -10, 80), fov0: vue.fov, fov1 };
+    animation = { t0: performance.now(), duree: 500, az0: vue.az, dAz: d, alt0: vue.alt, alt1: borner(ah.alt - 0.22 * fov1, -10, 89), fov0: vue.fov, fov1 };
+  }
+
+  /* « Zoomer sur l'astre » : cadre le corps à environ la moitié de l'écran, sur la carte elle-même.
+     Les étoiles visibles à ce champ minuscule n'apportent rien : on les masque pour la lisibilité. */
+  function zoomerSurSelection() {
+    if (!selection) return;
+    const id = selection.genre === "lune" ? "Moon" : selection.genre === "planete" ? selection.id : selection.genre === "soleil" ? "Sun" : null;
+    if (!id || !window.PlaneteRendu) return;
+    const fiche = ficheCourante;
+    if (!fiche) return;
+    const date = heureSimulee();
+    const info = window.PlaneteRendu.info(id, date, position);
+    if (!info) return;
+
+    const ah = Astro.azimutHauteur(fiche.position(date));
+    const d = ((ah.az - vue.az + 540) % 360) - 180;
+    /* La fiche se ferme : tout l'écran sert au disque, qui occupe ~70 % de la hauteur.
+       Le facteur ne dépend pas du corps : le champ est proportionnel à sa taille apparente. */
+    const champ = (info.rayonRad / RAD) * info.marge * 2.86;
+    const fov1 = borner(champ, FOV_MIN, 130);
+    fermerFiche();
+    animation = {
+      t0: performance.now(), duree: 700,
+      az0: vue.az, dAz: d, alt0: vue.alt, alt1: borner(ah.alt, -10, 89),
+      fov0: vue.fov, fov1,
+    };
+    aRedessiner = true;
   }
 
   function avancerAnimation() {
@@ -1862,6 +1965,7 @@ void main() {
 
   $("fiche-fermer").addEventListener("click", fermerFiche);
   $("fiche-centrer").addEventListener("click", centrerSurSelection);
+  $("fiche-detail").addEventListener("click", zoomerSurSelection);
 
   /* Vue de départ facultative dans l'adresse, par exemple ciel.html?az=180&alt=30&fov=60 */
   if (typeof location !== "undefined" && typeof URLSearchParams !== "undefined") {

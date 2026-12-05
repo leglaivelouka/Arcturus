@@ -147,3 +147,10 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Environnement de l espace de travail (ne pas publier)
+.freecode/
+.freecode-source-ready
+
+# Paquet de transfert vers GitHub
+arcturus-github.zip

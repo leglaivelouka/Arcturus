@@ -346,7 +346,8 @@ body.nuit #paysage { filter: grayscale(1); }
 
 .fiche-note { margin-bottom: 0.8rem; font-size: 0.85rem; font-weight: 500; }
 
-.fiche-actions { display: flex; gap: 0.6rem; }
+.fiche-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.fiche-actions .bouton { min-width: 6.5rem; }
 .fiche .bouton { flex: 1; background: #e2d1d1; color: #1f1517; }
 .fiche .bouton:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .fiche-x:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }

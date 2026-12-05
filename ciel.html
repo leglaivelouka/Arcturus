@@ -88,6 +88,7 @@
     <dl id="fiche-lignes" class="fiche-lignes"></dl>
     <p id="fiche-note" class="fiche-note" hidden></p>
     <div class="fiche-actions">
+      <button type="button" id="fiche-detail" class="bouton" hidden>Zoomer sur l'astre</button>
       <button type="button" id="fiche-centrer" class="bouton">Centrer sur l'objet</button>
       <a id="fiche-savoir" class="bouton lien" target="_blank" rel="noopener noreferrer" hidden>En savoir plus</a>
     </div>
@@ -131,9 +132,11 @@
     <a class="lien-accueil" href="index.html">retour à l'accueil</a>
   </dialog>
 
+
   <div id="voile" class="voile" hidden></div>
 
   <script src="js/astronomy.browser.min.js"></script>
+  <script src="js/planete-rendu.js"></script>
   <script src="js/astro.js"></script>
   <script src="js/paysage.js"></script>
   <script src="js/ciel.js"></script>
