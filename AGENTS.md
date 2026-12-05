@@ -29,3 +29,8 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     symboles, et le module refuse de les demander (`aPhoto`).
   - Une entrée de vignette est réservée dès sa mise en file (`planifier`) : pas de redemande à chaque
     image, et un échec est définitif (pas de boucle de requêtes).
+  - Bords fondus vers le noir, inscrits dans les fichiers (pas de canal alpha, qui triplerait le
+    poids). Le noir étant invisible en mode « screen », la frontière image/ciel disparaît.
+    Rayon du fondu adapté à la taille de l'objet (`debutFondu`) ; appliqué à la génération par
+    `outils/images-ciel-profond.mjs` et rejouable sur l'existant par `outils/adoucir-vignettes.mjs`.
+    Le champ `adouci` du manifeste retient le rayon appliqué.

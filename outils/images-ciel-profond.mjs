@@ -33,6 +33,20 @@ const MARGE = 1.9;
 const FOV_MIN = 0.12;   // en degrés : en dessous, la vignette serait vide
 const FOV_MAX = 5;      // au-delà, le service devient lent et flou
 
+/* Fondu du bord : les vignettes sont dessinées en mode « screen », où le noir est invisible.
+   On fait donc tendre les bords vers le noir plutôt que de poser un canal alpha (qui
+   triplerait le poids). Le rayon s'adapte à la taille de l'objet pour ne pas l'assombrir. */
+function debutFondu(f) {
+  if (!(f > 0)) return 0.66;
+  if (f >= 0.8) return 0.93;
+  return Math.min(0.82, Math.max(0.62, f * 1.30 + 0.04));
+}
+function filtreFondu(start) {
+  const p = `clip((hypot(X-(W-1)/2,Y-(H-1)/2)/(W/2)-${start.toFixed(3)})/(1-${start.toFixed(3)}),0,1)`;
+  const g = `1-(${p})*(${p})*(3-2*(${p}))`;
+  return `format=rgb24,geq=r='r(X,Y)*(${g})':g='g(X,Y)*(${g})':b='b(X,Y)*(${g})'`;
+}
+
 const sansAccent = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const fichierDe = (nom) => sansAccent(String(nom)).toLowerCase()
   .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -56,11 +70,14 @@ async function telecharger(obj) {
   const temporaire = cible + ".jpg";
   fs.writeFileSync(temporaire, jpg);
   try {
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", temporaire, "-q:v", String(QUALITE), cible]);
+    const fondu = debutFondu(tailleDeg / fov);
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-i", temporaire,
+      "-vf", filtreFondu(fondu), "-c:v", "libwebp", "-quality", String(QUALITE), cible]);
   } finally {
     fs.rmSync(temporaire, { force: true });
   }
-  return { f: "data/profond/" + fichier, fov: +fov.toFixed(3), t: maj === null ? null : maj, fam: famille, mag };
+  return { f: "data/profond/" + fichier, fov: +fov.toFixed(3), t: maj === null ? null : maj,
+    fam: famille, mag, adouci: +fondu.toFixed(3) };
 }
 
 async function principal() {
