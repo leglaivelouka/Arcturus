@@ -825,8 +825,48 @@ void main() {
     return q ? Math.atan2(q[1] - py, q[0] - px) : 0;
   }
 
+  /* Seuil de magnitude des objets du ciel profond, commun aux images et aux symboles :
+     ils disparaissent ensemble en plein jour et au crépuscule clair. */
+  function limiteProfond(limite) {
+    return Math.min(12, limite + 4.5);
+  }
+
+  /* Photos réelles des galaxies et nébuleuses. Indépendantes des cases galaxies/nébuleuses/amas :
+     ce sont des images du ciel, pas des repères de détection. Réglage propre : `photos`. */
+  function dessinerPhotos(M, echelle, cx, cy, limite) {
+    if (!reglages.photos || !window.ProfondImages || profond.n === 0) return;
+    const magMax = limiteProfond(limite);
+    if (magMax < 4) return;
+    const aPreparer = [];
+    for (let i = 0; i < profond.n; i++) {
+      /* Les amas (OC, GC) n'ont pas de vignette : ils gardent leur symbole et ne sont jamais
+         demandés au module, sinon chaque tentative compterait comme une image introuvable. */
+      const famille = profond.famille[i];
+      if (!window.ProfondImages.aPhoto(famille)) continue;
+      const mag = profond.mag[i];
+      if (mag > magMax) continue;
+
+      /* Hors champ ou derrière l'observateur : inutile de réclamer son image. */
+      const x = profond.x[i], y = profond.y[i], z = profond.z[i];
+      const zc = M[6] * x + M[7] * y + M[8] * z;
+      if (zc < -0.9) continue;
+      const k = (2 / (1 + zc)) * echelle;
+      const sx = cx + (M[0] * x + M[1] * y + M[2] * z) * k;
+      const sy = cy - (M[3] * x + M[4] * y + M[5] * z) * k;
+      if (sx < -80 || sx > largeur + 80 || sy < -80 || sy > hauteur + 80) continue;
+
+      const opacite = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
+      const dessinee = window.ProfondImages.dessiner(ctx, M, profond, i, echelle, cx, cy, opacite, largeur);
+      /* Pas encore chargée : on la met en file, pour qu'elle apparaisse même quand les cases de
+         détection sont décochées (aucun symbole ne la demanderait alors). */
+      if (!dessinee) aPreparer.push({ nom: profond.nom[i], maj: profond.maj[i], famille });
+    }
+    if (aPreparer.length) window.ProfondImages.preparerVisibles(aPreparer);
+  }
+
+  /* Symboles de repérage (ellipse, cercle, croix…) : ils suivent, eux, les cases de détection. */
   function dessinerProfond(M, echelle, cx, cy, limite) {
-    const magMax = Math.min(12, limite + 4.5); // devient invisible en plein jour ou en crépuscule clair
+    const magMax = limiteProfond(limite); // devient invisible en plein jour ou en crépuscule clair
     if (profond.n === 0 || magMax < 4) return;
     const seuilNom = borner(7 + 2.2 * Math.log2(80 / vue.fov), 5.5, 12);
     ctx.lineWidth = 1.2;
@@ -852,15 +892,9 @@ void main() {
       const couleur = COULEURS_PROFOND[famille] || "#ffffff";
       ctx.strokeStyle = couleur;
       const opacite = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
-
-      /* Vignette photographique réelle quand elle est disponible (galaxies, nébuleuses).
-         Le symbole reste dessiné par-dessus, en repère léger : il nomme et repère l'objet,
-         et sert de repli tant que l'image n'est pas chargée. */
-      let image = false;
-      if (reglages.photos && window.ProfondImages) {
-        image = window.ProfondImages.dessiner(ctx, M, profond, i, echelle, cx, cy, opacite, largeur);
-      }
-      ctx.globalAlpha = image ? borner(opacite * 0.75, 0.3, 0.9) : opacite;
+      /* Photo déjà posée dessous : le repère reste discret pour ne pas la masquer. */
+      const avecPhoto = reglages.photos && window.ProfondImages && window.ProfondImages.chargee(profond.nom[i]);
+      ctx.globalAlpha = avecPhoto ? borner(opacite * 0.75, 0.3, 0.9) : opacite;
 
       ctx.beginPath();
       if (famille === "G") {
@@ -1121,6 +1155,7 @@ void main() {
     /* La Lune et les planètes restent visibles dans un ciel de jour ou au crépuscule : la limite
        de magnitude du fond étoilé (qui tombe à −99 en plein jour) ne les concerne pas. */
     const limiteCorps = reglages.magLimite;
+    dessinerPhotos(MJ, echelle, cx, cy, limite);
     if (reglages.galaxies || reglages.nebuleuses || reglages.amas) dessinerProfond(MJ, echelle, cx, cy, limite);
     let couleur = "";
     let aspect = null;
@@ -1452,6 +1487,19 @@ void main() {
 
   boutonMenu.addEventListener("click", ouvrirPanneau);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerPanneau(); });
+
+  /* État des photos réelles : nombre d'images chargées, et la première erreur rencontrée.
+     C'est le moyen le plus direct de voir, sur le site publié, ce qui ne se charge pas. */
+  function majEtatPhotos(e) {
+    const zone = $("etat-photos");
+    if (!zone) return;
+    if (!e.demandees) { zone.textContent = ""; return; }
+    if (e.erreurs) {
+      zone.textContent = `${e.pretes} photo(s) chargée(s), ${e.erreurs} introuvable(s). Première : ${e.premierEchec}`;
+    } else {
+      zone.textContent = `${e.pretes} photo(s) chargée(s) sur ${e.demandees} demandée(s).`;
+    }
+  }
 
   const interrupteurs = document.querySelectorAll("[data-reglage]");
 
@@ -2119,7 +2167,10 @@ void main() {
   chargerProfond();
   if (window.ProfondImages) {
     window.ProfondImages.surPrise(() => { aRedessiner = true; });
+    window.ProfondImages.surEtat((e) => majEtatPhotos(e));
     window.ProfondImages.charger();
+  } else {
+    ajouterMessage("Module des photos du ciel profond absent (js/profond-images.js).");
   }
   chargerPanorama();
   chargerVoieLactee();

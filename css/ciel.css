@@ -351,3 +351,12 @@ body.nuit #paysage { filter: grayscale(1); }
 .fiche .bouton { flex: 1; background: #e2d1d1; color: #1f1517; }
 .fiche .bouton:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 .fiche-x:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+/* Avancement du chargement des photos réelles du ciel profond. */
+.etat-photos {
+  margin: 0.2rem 0 0.4rem 0.75rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: rgba(210, 225, 245, 0.75);
+}
+.etat-photos:empty { display: none; }

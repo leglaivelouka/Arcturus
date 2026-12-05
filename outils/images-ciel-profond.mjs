@@ -2,8 +2,10 @@
 /* Génère les vignettes réelles des galaxies et nébuleuses.
    Source : service hips2fits du CDS (relevé DSS2 en couleurs), qui renvoie une image
    astrométriquement cadrée : on lui donne le centre et le champ, il renvoie l'image.
-   Chaque vignette est écrite en WebP dans data/profond/ avec son champ exact dans
-   data/profond/index.json, ce qui permet de la placer au pixel et à la bonne taille.
+   Chaque vignette est écrite en WebP dans data/profond/ ; data/profond/index.json donne
+   son champ exact. Ce manifeste est facultatif au chargement : js/profond-images.js sait
+   recalculer et le nom de fichier et le champ (mêmes règles que `fichierDe`/`fovDepuisTaille`
+   ci-dessous), ce qui évite de dépendre d'un seul petit fichier sur le site publié.
 
    Usage :
      node outils/images-ciel-profond.mjs            (tout)

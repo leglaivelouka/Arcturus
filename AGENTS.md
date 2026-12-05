@@ -22,3 +22,10 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
 - `js/profond-images.js` + `data/profond/` : vignettes réelles DSS2 des galaxies et nébuleuses
   (générées par `outils/images-ciel-profond.mjs`, champ et orientation connus, calées sur les
   coordonnées de l'objet, fondu « screen »). Réglage `photos` pour les masquer.
+  - Les photos sont dessinées dans leur propre passe (`dessinerPhotos`) : elles restent affichées
+    même quand les cases galaxies/nébuleuses/amas sont décochées. Ces cases ne pilotent que les
+    symboles de repérage (`dessinerProfond`).
+  - Vignettes pour `G`, `N`, `PN`, `SNR` seulement (516 objets) ; les amas (`OC`, `GC`) restent des
+    symboles, et le module refuse de les demander (`aPhoto`).
+  - Une entrée de vignette est réservée dès sa mise en file (`planifier`) : pas de redemande à chaque
+    image, et un échec est définitif (pas de boucle de requêtes).
