@@ -154,3 +154,7 @@ vite.config.ts.timestamp-*
 
 # Paquet de transfert vers GitHub
 arcturus-github.zip
+
+# Paquets de transfert vers GitHub
+arcturus-*.zip
+.dernier-paquet

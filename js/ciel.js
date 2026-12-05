@@ -1046,6 +1046,7 @@ void main() {
 
   function dessiner() {
     aRedessiner = false;
+    if (astreSuivi && !animation && !centrage) suivreAstre();
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 
     const maintenant = heureSimulee();
@@ -1315,6 +1316,7 @@ void main() {
 
   canvas.addEventListener("pointerdown", (e) => {
     animation = null;
+    centrage = null;
     canvas.setPointerCapture(e.pointerId);
     pointeurs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     debutAppui = pointeurs.size === 1 ? { x: e.clientX, y: e.clientY } : null;
@@ -1353,6 +1355,7 @@ void main() {
         fermerPanneau();
       } else {
         const objet = trouverObjet(e.clientX, e.clientY);
+        arreterSuivi(); // un appui sur le ciel rend la main à la vue libre
         if (objet) ouvrirFiche(objet);
         else fermerFiche();
       }
@@ -1367,12 +1370,14 @@ void main() {
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     animation = null;
+    centrage = null;
     /* Sur une plage aussi large, un facteur constant par cran reste régulier.
        On garde le point sous le curseur à peu près fixe en tournant légèrement la vue. */
     const avant = vue.fov;
     vue.fov = borner(avant * Math.exp(borner(e.deltaY, -180, 180) * 0.0018), FOV_MIN, FOV_MAX);
-    /* Le point du ciel sous le curseur ne bouge pas : le centre se décale d'autant. */
-    const delta = (avant - vue.fov) / hauteur;
+    /* Le point du ciel sous le curseur ne bouge pas : le centre se décale d'autant.
+       Astre suivi : on zoome sur lui, sans décalage — suivreAstre recadre à l'image suivante. */
+    const delta = astreSuivi ? 0 : (avant - vue.fov) / hauteur;
     if (delta && e.clientX !== undefined) {
       const fact = Math.max(0.05, Math.cos(vue.alt * RAD));
       vue.az = (((vue.az + ((e.clientX - largeur / 2) * delta) / fact) % 360) + 360) % 360;
@@ -1478,7 +1483,8 @@ void main() {
   let derniereVue = null;      // paramètres de la dernière image dessinée, pour retrouver ce que le doigt touche
   let selection = null;        // astre sélectionné : { genre, ... }
   let ficheCourante = null;
-  let animation = null;        // déplacement fluide de la vue ("Centrer")
+  let animation = null;        // animation de zoom ("Zoomer sur l'astre")
+  let centrage = null;         // glissement vers l'astre centré, cible recalculée à chaque image
 
   const nf = (v, d) => v.toFixed(d === undefined ? 1 : d).replace(".", ",").replace("-", "−");
   const fmtHeure = (d) => d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
@@ -1915,14 +1921,16 @@ void main() {
     ctx.stroke();
   }
 
-  /* "Centrer" : déplace la vue en douceur vers l'astre et resserre un peu le champ.
-     La fiche couvre le bas de l'écran : l'astre est placé dans le quart supérieur, pas au milieu. */
+  /* "Centrer" : la vue glisse vers l'astre sans changer le champ, puis le suit.
+     Le champ (fov) n'est jamais modifié ici : seul « Zoomer sur l'astre » zoome. */
   function centrerSurSelection() {
     if (!ficheCourante) return;
-    const ah = Astro.azimutHauteur(ficheCourante.position(heureSimulee()));
-    const d = ((ah.az - vue.az + 540) % 360) - 180;
-    const fov1 = Math.min(vue.fov, 45);
-    animation = { t0: performance.now(), duree: 500, az0: vue.az, dAz: d, alt0: vue.alt, alt1: borner(ah.alt - 0.22 * fov1, -10, 89), fov0: vue.fov, fov1 };
+    suivreSelection();
+    centrage = {
+      t0: performance.now(), duree: 450,
+      az0: vue.az, alt0: vue.alt,
+    };
+    aRedessiner = true;
   }
 
   /* « Zoomer sur l'astre » : cadre le corps à environ la moitié de l'écran, sur la carte elle-même.
@@ -1943,6 +1951,7 @@ void main() {
        Le facteur ne dépend pas du corps : le champ est proportionnel à sa taille apparente. */
     const champ = (info.rayonRad / RAD) * info.marge * 2.86;
     const fov1 = borner(champ, FOV_MIN, 130);
+    suivreSelection();
     fermerFiche();
     animation = {
       t0: performance.now(), duree: 700,
@@ -1953,14 +1962,92 @@ void main() {
   }
 
   function avancerAnimation() {
-    if (!animation) return;
-    const k = Math.min(1, (performance.now() - animation.t0) / animation.duree);
-    const e = 1 - Math.pow(1 - k, 3);
-    vue.az = (((animation.az0 + animation.dAz * e) % 360) + 360) % 360;
-    vue.alt = animation.alt0 + (animation.alt1 - animation.alt0) * e;
-    vue.fov = animation.fov0 + (animation.fov1 - animation.fov0) * e;
-    aRedessiner = true;
-    if (k >= 1) animation = null;
+    if (animation) {
+      const k = Math.min(1, (performance.now() - animation.t0) / animation.duree);
+      const e = 1 - Math.pow(1 - k, 3);
+      vue.az = (((animation.az0 + animation.dAz * e) % 360) + 360) % 360;
+      vue.alt = animation.alt0 + (animation.alt1 - animation.alt0) * e;
+      vue.fov = animation.fov0 + (animation.fov1 - animation.fov0) * e;
+      aRedessiner = true;
+      if (k >= 1) animation = null;
+    }
+    /* Glissement vers l'astre : la cible est relue à chaque image, donc elle suit le ciel
+       même à grande vitesse. À la fin, on s'aligne exactement — sans saut visible. */
+    if (centrage) {
+      const c = cibleCentrage();
+      if (!c) { centrage = null; return; }
+      const k = Math.min(1, (performance.now() - centrage.t0) / centrage.duree);
+      const e = 1 - Math.pow(1 - k, 3);
+      const dAz = ((c.az - centrage.az0 + 540) % 360) - 180;
+      vue.az = k >= 1 ? c.az : (((centrage.az0 + dAz * e) % 360) + 360) % 360;
+      vue.alt = centrage.alt0 + (c.alt - centrage.alt0) * e;
+      aRedessiner = true;
+      if (k >= 1) centrage = null;
+    }
+  }
+
+  /* ---------- Astre suivi : reste au centre de l'écran jusqu'à un clic ailleurs ---------- */
+  let astreSuivi = null; // { genre, id } ou null
+
+  function cibleSuivie() {
+    if (!astreSuivi) return null;
+    const date = heureSimulee();
+    const lst = Astro.tempsSideralLocal(date, position.lon);
+    if (astreSuivi.genre === "lune") {
+      const l = calculerCorps(date).lune;
+      return l ? Astro.versHorizon(l.ra, l.dec, position.lat, lst) : null;
+    }
+    if (astreSuivi.genre === "planete") {
+      const p = calculerCorps(date).planetes.find((c) => c.id === astreSuivi.id);
+      return p ? Astro.versHorizon(p.ra, p.dec, position.lat, lst) : null;
+    }
+    if (astreSuivi.genre === "soleil") {
+      const s = Astro.positionSoleil(date);
+      return s ? Astro.versHorizon(s.ra, s.dec, position.lat, lst) : null;
+    }
+    if (astreSuivi.position) return astreSuivi.position;
+    return null;
+  }
+
+  /* Position de la vue pour que l'astre suivi tombe au milieu de la zone dégagée
+     (au-dessus de la fiche quand elle est ouverte, sinon au milieu de l'écran).
+     La projection est stéréographique : un écart angulaire d décale de 2·tan(d/2) à l'écran,
+     d'où la conversion inverse. Aucun saut : la cible est recalculée à chaque image. */
+  function cibleCentrage() {
+    const v = cibleSuivie();
+    if (!v) return null;
+    const ah = Astro.azimutHauteur(v);
+    const fiche = $("fiche");
+    let hautDegage = hauteur;
+    if (!fiche.hidden) {
+      const haut = fiche.getBoundingClientRect().top;
+      if (haut > 0 && haut < hauteur) hautDegage = haut;
+    }
+    const echelle = (hauteur / 2) / (2 * Math.tan((vue.fov * RAD) / 4));
+    const Y = (hauteur / 2 - hautDegage / 2) / echelle; // visée à l'écran, en unités de projection
+    const d = (2 * Math.atan(Y / 2)) / RAD;
+    return { az: ah.az, alt: borner(ah.alt - d, -90, 90) };
+  }
+
+  function suivreAstre() {
+    const c = cibleCentrage();
+    if (!c) return false;
+    vue.az = c.az;
+    vue.alt = c.alt;
+    return true;
+  }
+
+  function arreterSuivi() { astreSuivi = null; }
+
+  /* Mémorise l'astre cliqué pour le garder au centre de l'écran.
+     Les coordonnées sont figées pour une étoile ou un objet du ciel profond : la cible reste
+     valable même si la fiche se ferme. */
+  function suivreSelection() {
+    if (!selection) { astreSuivi = null; return; }
+    astreSuivi = { genre: selection.genre, id: selection.id || null };
+    if ((selection.genre === "etoile" || selection.genre === "profond") && ficheCourante) {
+      astreSuivi.position = ficheCourante.position(heureSimulee()).slice();
+    }
   }
 
   $("fiche-fermer").addEventListener("click", fermerFiche);
@@ -1992,6 +2079,15 @@ void main() {
   let dernierRythme = 0;
   (function boucle() {
     avancerAnimation();
+    /* L'astre suivi reste au centre : il faut redessiner dès que sa position ou le champ change. */
+    if (astreSuivi && !animation && !centrage) {
+      const avantAz = vue.az, avantAlt = vue.alt;
+      if (suivreAstre()) {
+        const bouge = Math.abs(vue.az - avantAz) > 1e-6 || Math.abs(vue.alt - avantAlt) > 1e-6;
+        if (bouge) aRedessiner = true;
+        if (Math.abs(vitesse) > 0.05) aRedessiner = true; // le ciel défile : le suivi doit rester exact
+      }
+    }
     verifierLimites();
     if (Math.abs(vitesse) >= 30) { // le ciel bouge à vue d'œil : image et horloge rafraîchies en continu
       const t = performance.now();
