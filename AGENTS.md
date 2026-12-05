@@ -19,3 +19,6 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     au rythme nécessaire pour que son défilement reste fluide (jusqu'à 60 fps à fort zoom), et non
     plus une fois par seconde. À 40° et ×1, le déplacement réel est de 0,08 px/s : aucun redessin continu.
     La cadence est aussi plafonnée par le coût mesuré du tracé, pour ne pas saccader sur machine lente.
+- `js/profond-images.js` + `data/profond/` : vignettes réelles DSS2 des galaxies et nébuleuses
+  (générées par `outils/images-ciel-profond.mjs`, champ et orientation connus, calées sur les
+  coordonnées de l'objet, fondu « screen »). Réglage `photos` pour les masquer.

@@ -9,7 +9,7 @@
   const FOV_MIN = 0.004; // champ minimal : ~15 secondes d'arc, Mars devient un disque plein écran
   const FOV_MAX = 130;
   const REGLAGES_DEFAUT = {
-    paysage: true, constellations: true, atmosphere: true, voieLactee: true, nuit: false, noms: true, lignes: false, grilleEquatoriale: false, ecliptique: false, galaxies: true, nebuleuses: true, amas: true, magLimite: 6.5,
+    paysage: true, constellations: true, atmosphere: true, voieLactee: true, nuit: false, noms: true, lignes: false, grilleEquatoriale: false, ecliptique: false, galaxies: true, nebuleuses: true, amas: true, photos: true, magLimite: 6.5,
   };
 
   /* Étoiles de démonstration, utilisées seulement si data/etoiles.json est absent : [RA en heures, Dec, mag, B-V]. */
@@ -851,7 +851,16 @@ void main() {
       const a = Math.min(1500, Math.max(5, ((profond.maj[i] / 120) * RAD) * k)); // demi grand axe en pixels, 5 px minimum
       const couleur = COULEURS_PROFOND[famille] || "#ffffff";
       ctx.strokeStyle = couleur;
-      ctx.globalAlpha = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
+      const opacite = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
+
+      /* Vignette photographique réelle quand elle est disponible (galaxies, nébuleuses).
+         Le symbole reste dessiné par-dessus, en repère léger : il nomme et repère l'objet,
+         et sert de repli tant que l'image n'est pas chargée. */
+      let image = false;
+      if (reglages.photos && window.ProfondImages) {
+        image = window.ProfondImages.dessiner(ctx, M, profond, i, echelle, cx, cy, opacite, largeur);
+      }
+      ctx.globalAlpha = image ? borner(opacite * 0.75, 0.3, 0.9) : opacite;
 
       ctx.beginPath();
       if (famille === "G") {
@@ -886,6 +895,7 @@ void main() {
       ctx.setLineDash([]);
 
       if (reglages.noms && mag <= seuilNom) {
+        ctx.globalAlpha = 1;
         ctx.fillStyle = couleur;
         const texte = vue.fov < 35 && profond.commun[i] ? `${profond.nom[i]} (${profond.commun[i]})` : profond.nom[i];
         ctx.fillText(texte, sx + Math.min(a, 40) + 4, sy - 3);
@@ -2107,6 +2117,10 @@ void main() {
   chargerEtoiles();
   chargerConstellations();
   chargerProfond();
+  if (window.ProfondImages) {
+    window.ProfondImages.surPrise(() => { aRedessiner = true; });
+    window.ProfondImages.charger();
+  }
   chargerPanorama();
   chargerVoieLactee();
   /* Combien d'images par seconde faut-il pour que le défilement du ciel reste fluide ?
