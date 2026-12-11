@@ -996,11 +996,11 @@ void main() {
 
   /* Disque d'une planète : simple pastille de loin, vraie texture calculée dès qu'il devient gros.
      Renvoie le rayon dessiné, en pixels CSS. */
-  function dessinerDisque(id, couleur, p, rayonReel, rayonMin, date) {
+  function dessinerDisque(id, couleur, p, rayonReel, rayonMin, date, adoucir) {
     const rendu = window.PlaneteRendu;
     /* Sous ~3 px, le calcul de texture n'apporterait rien : la pastille suffit. */
     if (rendu && rayonReel >= 3) {
-      const sprite = rendu.image(id, date, position, rayonReel, ratio);
+      const sprite = rendu.image(id, date, position, rayonReel, ratio, adoucir ? { adoucir: true } : null);
       if (sprite) {
         const r = sprite.rayonCss * sprite.marge;
         ctx.drawImage(sprite.canvas, p[0] - r, p[1] - r, r * 2, r * 2);
@@ -1022,6 +1022,26 @@ void main() {
     if (!info) return 0;
     const zc = v[0] * base.f[0] + v[1] * base.f[1] + v[2] * base.f[2];
     return Math.tan(info.rayonRad) * echelle * (2 / (1 + zc));
+  }
+
+  /* L'air diffuse la lumière de la Lune : halo d'autant plus large et dense que l'astre est bas
+     sur l'horizon et la phase forte. Atmosphère décochée : aucun halo, disque net. */
+  function dessinerHaloLune(p, rayon, phaseDeg, hauteurDeg) {
+    const phase = (1 + Math.cos(phaseDeg * RAD)) / 2;   // 0 = nouvelle, 1 = pleine
+    const air = borner((20 - hauteurDeg) / 20, 0, 1);   // 1 au ras de l'horizon
+    const portee = rayon * (1.8 + 1.4 * air);
+    const opacite = (0.12 + 0.26 * air) * (0.35 + 0.65 * phase);
+    const halo = ctx.createRadialGradient(p[0], p[1], rayon * 0.82, p[0], p[1], portee);
+    halo.addColorStop(0, `rgba(255, 246, 226, ${opacite})`);
+    halo.addColorStop(0.35, `rgba(255, 240, 214, ${opacite * 0.45})`);
+    halo.addColorStop(1, "rgba(255, 238, 210, 0)");
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], portee, 0, DEUX_PI);
+    ctx.fill();
+    ctx.restore();
   }
 
   function dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limite) {
@@ -1060,7 +1080,8 @@ void main() {
     const theta = pv ? Math.atan2(pv[1] - p[1], pv[0] - p[0]) : 0;
 
     if (rayonReel > 12 && window.PlaneteRendu) {
-      const rayon = dessinerDisque("Moon", null, p, rayonReel, 9, heureSimulee());
+      if (reglages.atmosphere) dessinerHaloLune(p, rayonReel, l.phase, Astro.azimutHauteur(vLune).alt);
+      const rayon = dessinerDisque("Moon", null, p, rayonReel, 9, heureSimulee(), reglages.atmosphere);
       if (reglages.noms) {
         ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
         ctx.fillText("Lune", p[0] + rayon + 5, p[1] - 5);
@@ -2440,6 +2461,9 @@ void main() {
   chargerEtoiles();
   chargerConstellations();
   chargerProfond();
+  /* La carte lunaire arrive après la première image : on redessine aussitôt pour que le disque
+     passe de la vue d'artiste à la vraie surface sans attendre la prochaine cadence. */
+  window.addEventListener("arcturus-texture-lune", () => { aRedessiner = true; });
   if (window.ProfondImages) {
     window.ProfondImages.surPrise(() => { aRedessiner = true; });
     window.ProfondImages.surEtat((e) => majEtatPhotos(e));

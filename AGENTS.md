@@ -47,3 +47,11 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     à égalité l'astre le plus brillant d'abord, 12 résultats maximum.
   - `localiserAstre` ouvre la fiche, suit l'astre et réduit le champ (≤40°, ≤20° pour les corps).
     Sous l'horizon, la fiche ajoute une note avec l'heure de lever.
+- `data/corps/lune-carte.webp` (NASA/LRO, domaine public) : vraie carte d'albédo projetée sur la sphère
+  lunaire par `js/planete-rendu.js` (`teinteLune`, échantillonnage bilinéaire).
+  - `repereLune(n, spin)` suit la formule IAU (Rz(α₀+90°)·Rx(90°−δ₀)·Rz(W)) : face visible, terminateur
+    et libration tombent juste. Le pôle vient de `RotationAxis().north` — son champ `ra` est en **heures**,
+    pas en degrés (l'ancien code donnait un pôle faux, sans conséquence visible sur les bandes).
+  - Repli automatique sur la texture procédurale tant que la carte n'est pas décodée (`etatTextureLune()`).
+  - Réglage « Atmosphère » : limbe fondu sur ~4 px et halo lunaire (`dessinerHaloLune`, plus dense quand
+    l'astre est bas et la phase forte), clé de cache sprite `doux` pour ne pas mélanger les deux versions.

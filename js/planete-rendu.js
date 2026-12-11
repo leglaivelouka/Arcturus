@@ -1,7 +1,9 @@
 "use strict";
 /* Rendu rapproché des planètes, de la Lune et du Soleil, réutilisé par la carte du ciel.
    Taille apparente, phase, axe de rotation et ouverture des anneaux sont calculés (bibliothèque Astronomy).
-   Les bandes, taches et cratères sont une texture procédurale : une vue d'artiste, pas une photo. */
+   Les bandes, taches et cratères des planètes sont une texture procédurale : une vue d'artiste.
+   La Lune, elle, porte une vraie carte d'albédo (NASA/LRO) projetée sur la sphère, orientée par
+   le pôle et le méridien du modèle IAU : la face visible, la libration et le terminateur tombent juste. */
 (function () {
   const RAD = Math.PI / 180;
   const AU_KM = 1.495978707e8;
@@ -136,6 +138,23 @@
     return résultat;
   }
 
+  /* Repère sélénographique du modèle IAU : x vers le méridien 0 (centre de la face visible),
+     y vers l'est, z vers le pôle nord. `north` est le pôle (vecteur ICRF) ; `spin` est l'angle W.
+     La formule est celle de l'UAI : x = Rz(α0 + 90°) · Rx(90° − δ0) · (cos W, sin W, 0). */
+  function repereLune(n, spinDeg) {
+    const W = spinDeg * RAD;
+    const d0 = Math.asin(borner(n[2], -1, 1));
+    const a0 = Math.atan2(n[1], n[0]);
+    const x1 = Math.cos(W);
+    const y1 = Math.sin(W) * Math.sin(d0);
+    const z1 = Math.sin(W) * Math.cos(d0);
+    const ca = Math.cos(a0 + Math.PI / 2);
+    const sa = Math.sin(a0 + Math.PI / 2);
+    const x = [x1 * ca - y1 * sa, x1 * sa + y1 * ca, z1];
+    const z = n.slice();
+    return [x, produit(z, x), z];
+  }
+
   function calculerInfo(id, date, lieu) {
     const corps = Astronomy.Body[id];
     const observateur = new Astronomy.Observer(lieu.lat, lieu.lon, 0);
@@ -153,10 +172,16 @@
     /* Pôle nord de rotation. */
     let n = [0, 0, 1];
     let spin = 0;
+    let lune = null;
     try {
       const axe = Astronomy.RotationAxis(corps, date);
-      n = vecteurEquatorial(axe.ra, axe.dec);
+      /* Le champ `ra` de RotationAxis est en heures, pas en degrés : on prend le vecteur
+         `north`, qui porte aussi la libration lunaire (±6,7° autour du plan orbital). */
+      n = axe.north
+        ? normaliser([axe.north.x, axe.north.y, axe.north.z])
+        : vecteurEquatorial(axe.ra * 15, axe.dec);
       spin = (axe.spin * RAD) % (Math.PI * 2);
+      if (id === "Moon") lune = repereLune(n, axe.spin);
     } catch { /* certains corps n'ont pas d'axe : on garde le pôle céleste */ }
 
     const s = id === "Sun" ? v.slice() : normaliser([-ill.hc.x, -ill.hc.y, -ill.hc.z]);
@@ -171,7 +196,7 @@
       fraction: id === "Sun" ? 1 : ill.phase_fraction,
       anglePhase: ill.phase_angle,
       ringTilt: Number.isFinite(ill.ring_tilt) ? ill.ring_tilt : null,
-      v, n, s, spin, e1, e2: produit(n, e1),
+      v, n, s, spin, lune, e1, e2: produit(n, e1),
       marge: id === "Saturn" ? 2.55 : 1.06,
     };
   }
@@ -273,17 +298,74 @@
   /* ---------- Sprites ---------- */
   let cache = new Map();
 
+  /* ---------- Carte réelle de la Lune ----------
+     Carte d'albédo équirectangulaire NASA/LRO (domaine public) : méridien 0 au centre, nord en
+     haut, est à droite. Chargée sans bloquer le premier dessin ; tant qu'elle n'est pas décodée,
+     la vue d'artiste procédurale reste affichée. */
+  const TEXTURE_LUNE = {
+    chemin: "data/corps/lune-carte.webp",
+    pixels: null, largeur: 0, hauteur: 0, demandee: false, echec: false,
+  };
+
+  function chargerTextureLune() {
+    if (TEXTURE_LUNE.demandee || typeof Image === "undefined") return;
+    TEXTURE_LUNE.demandee = true;
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      try {
+        const toile = document.createElement("canvas");
+        toile.width = img.naturalWidth || img.width;
+        toile.height = img.naturalHeight || img.height;
+        const c = toile.getContext("2d", { willReadFrequently: true });
+        c.drawImage(img, 0, 0);
+        TEXTURE_LUNE.pixels = c.getImageData(0, 0, toile.width, toile.height);
+        TEXTURE_LUNE.largeur = toile.width;
+        TEXTURE_LUNE.hauteur = toile.height;
+        cache = new Map(); // les disques déjà calculés repasseront par la vraie carte
+        window.dispatchEvent(new Event("arcturus-texture-lune"));
+      } catch {
+        TEXTURE_LUNE.echec = true; // toile non lisible (page ouverte en fichier local)
+      }
+    };
+    img.onerror = () => { TEXTURE_LUNE.echec = true; };
+    img.src = TEXTURE_LUNE.chemin;
+  }
+
+  /* Couleur d'un point de la Lune : échantillon bilinéaire de la carte.
+     P est la direction du point, `repere` = [méridien 0, est, pôle nord]. */
+  function teinteLune(P, repere) {
+    const lat = Math.asin(borner(scalaire(P, repere[2]), -1, 1));
+    const lon = Math.atan2(scalaire(P, repere[1]), scalaire(P, repere[0]));
+    const L = TEXTURE_LUNE.largeur, H = TEXTURE_LUNE.hauteur;
+    const tx = (lon / (Math.PI * 2) + 0.5) * (L - 1);
+    const ty = (0.5 - lat / Math.PI) * (H - 1);
+    let x0 = tx | 0, y0 = ty | 0;
+    if (x0 < 0) x0 = 0; else if (x0 > L - 2) x0 = L - 2;
+    if (y0 < 0) y0 = 0; else if (y0 > H - 2) y0 = H - 2;
+    const fx = tx - x0, fy = ty - y0;
+    const d = TEXTURE_LUNE.pixels.data;
+    const i00 = (y0 * L + x0) * 4, i10 = i00 + 4, i01 = i00 + L * 4, i11 = i01 + 4;
+    const w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+    return [
+      d[i00] * w00 + d[i10] * w10 + d[i01] * w01 + d[i11] * w11,
+      d[i00 + 1] * w00 + d[i10 + 1] * w10 + d[i01 + 1] * w01 + d[i11 + 1] * w11,
+      d[i00 + 2] * w00 + d[i10 + 2] * w10 + d[i01 + 2] * w01 + d[i11 + 2] * w11,
+    ];
+  }
+
   /* Sprite pour un rayon à l'écran donné (en pixels CSS). Le calcul se fait en pixels physiques,
      plafonné pour rester fluide : au-delà, l'image est agrandie sans perte visible. */
-  function image(id, date, lieu, rayonCss, ratio) {
+  function image(id, date, lieu, rayonCss, ratio, options) {
     const données = info(id, date, lieu);
     if (!données) return null;
+    const doux = !!(options && options.adoucir); // limbe estompé (atmosphère)
     const marge = données.marge;
     const rayonCible = Math.min(420, Math.max(8, rayonCss * ratio));
     /* Taille arrondie : le sprite est réutilisé pendant un zoom continu. */
     const pas = rayonCible > 200 ? 16 : rayonCible > 60 ? 6 : 2;
     const rayonArrondi = Math.ceil(rayonCible / pas) * pas;
-    const cle = `${id}|${Math.round(date.getTime() / 20000)}|${rayonArrondi}|${marge}`;
+    const cle = `${id}|${Math.round(date.getTime() / 20000)}|${rayonArrondi}|${marge}|${doux ? "doux" : ""}`;
     const connu = cache.get(cle);
     if (connu) return connu;
 
@@ -306,6 +388,9 @@
     const nx = scalaire(n, droite), ny = scalaire(n, haut);
     const sx = scalaire(s, droite), sy = scalaire(s, haut), sz = scalaire(s, v);
     const avecAnneaux = id === "Saturn" && Number.isFinite(données.ringTilt);
+    const avecCarte = id === "Moon" && !!données.lune && !!TEXTURE_LUNE.pixels;
+    /* Largeur du fondu de bord, en pixels : net d'ordinaire, ~4 px avec l'atmosphère. */
+    const fonduBord = doux ? borner(rayonArrondi * 0.035, 1.6, 4.5) : 1.1;
     const vn = scalaire(v, n);
     const demi = cote / 2;
 
@@ -326,30 +411,39 @@
             droite[1] * xr + haut[1] * yr - v[1] * z,
             droite[2] * xr + haut[2] * yr - v[2] * z,
           ];
-          const local = [scalaire(P, e1), scalaire(P, e2), scalaire(P, n)];
-          const lat = Math.asin(borner(local[2], -1, 1));
-          let lon = Math.atan2(local[1], local[0]) - spin;
-          lon = ((lon + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-
-          let c = teinte(id, lat, lon, local, données);
-          if (id === "Sun") {
-            /* Granulation légère et assombrissement du limbe. */
-            const grain = 1 + 0.05 * Math.sin(lon * 40 + lat * 33) * Math.sin(lon * 17 - lat * 61);
-            c = [c[0] * grain, c[1] * grain, c[2] * grain];
+          let c;
+          if (avecCarte) {
+            /* Vraie carte lunaire : la projection sur la sphère donne le terminateur et la
+               libration par la seule orientation du repère sélénographique. */
+            c = teinteLune(P, données.lune);
+          } else {
+            const local = [scalaire(P, e1), scalaire(P, e2), scalaire(P, n)];
+            const lat = Math.asin(borner(local[2], -1, 1));
+            let lon = Math.atan2(local[1], local[0]) - spin;
+            lon = ((lon + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+            c = teinte(id, lat, lon, local, données);
+            if (id === "Sun") {
+              /* Granulation légère. */
+              const grain = 1 + 0.05 * Math.sin(lon * 40 + lat * 33) * Math.sin(lon * 17 - lat * 61);
+              c = [c[0] * grain, c[1] * grain, c[2] * grain];
+            }
           }
 
           /* Éclairage : mu = cos(angle entre la normale et la direction du Soleil). */
           const mu = scalaire(P, s);
           let facteur;
-          if (id === "Sun") facteur = 0.55 + 0.55 * Math.pow(z, 0.5);
-          else facteur = 0.05 + 1.5 * Math.max(0, mu);
-          facteur *= 0.74 + 0.26 * Math.pow(z, 0.5); // assombrissement du limbe
-          /* Un fin liseré pour éviter une occlusion nette sur fond noir. */
+          if (id === "Sun") facteur = (0.55 + 0.55 * Math.pow(z, 0.5)) * (0.74 + 0.26 * Math.pow(z, 0.5));
+          else if (avecCarte) {
+            /* La carte est un albédo déjà lumineux : éclairage lambertien doux, un peu de
+               lumière cendrée côté nuit pour garder le disque repérable. */
+            facteur = (0.045 + 1.06 * Math.pow(Math.max(0, mu), 0.82)) * (0.9 + 0.1 * Math.sqrt(z));
+          } else facteur = (0.05 + 1.5 * Math.max(0, mu)) * (0.74 + 0.26 * Math.pow(z, 0.5));
+          /* Un liseré d'un pixel évite une occlusion nette ; l'atmosphère l'élargit. */
           const bord = 1 - Math.sqrt(r2);
           rouge = c[0] * facteur;
           vert = c[1] * facteur;
           bleu = c[2] * facteur;
-          alpha = 255 * borner(bord * rayonArrondi * 0.9, 0, 1);
+          alpha = 255 * borner((bord * rayonArrondi) / fonduBord, 0, 1);
           devant = z;
         }
 
@@ -418,5 +512,16 @@
     return resultat;
   }
 
-  window.PlaneteRendu = { info, image, RAYONS_KM };
+  chargerTextureLune();
+
+  window.PlaneteRendu = {
+    info, image, RAYONS_KM,
+    etatTextureLune: () => ({
+      demandee: TEXTURE_LUNE.demandee,
+      prete: !!TEXTURE_LUNE.pixels,
+      echec: TEXTURE_LUNE.echec,
+      largeur: TEXTURE_LUNE.largeur,
+      hauteur: TEXTURE_LUNE.hauteur,
+    }),
+  };
 })();
