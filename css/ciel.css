@@ -360,3 +360,116 @@ body.nuit #paysage { filter: grayscale(1); }
   color: rgba(210, 225, 245, 0.75);
 }
 .etat-photos:empty { display: none; }
+
+/* Photo réelle du Soleil, de la Lune ou d'une planète, dans sa fiche.
+   Cadre sombre : le fond noir des images se confond avec le cadre, et les anneaux
+   de Saturne restent entiers (aucun rognage). */
+.fiche-figure {
+  margin: 0 0 0.7rem;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgba(226, 209, 209, 0.22);
+}
+.fiche-photo {
+  display: block;
+  width: 100%;
+  height: clamp(104px, 19vh, 160px);
+  object-fit: contain;
+}
+.fiche-credit {
+  padding: 0.22rem 0.45rem 0.3rem;
+  font-size: 0.62rem;
+  line-height: 1.25;
+  text-align: right;
+  opacity: 0.7;
+}
+
+/* ---------- Recherche d'un astre ---------- */
+/* Même pastille que l'engrenage, avec une loupe dessinée (plus nette que l'émoji). */
+.loupe { display: grid; place-items: center; padding: 0; }
+.loupe svg { width: 1.15rem; height: 1.15rem; display: block; }
+
+/* Trois éléments sur la ligne (heure et jour, loupe, engrenage) : sur un écran étroit,
+   on resserre les pastilles pour que le bloc d'heure garde de la place. */
+@media (max-width: 22rem) {
+  .bas-panneau { gap: 0.35rem; }
+  .engrenage { width: 2.5rem; height: 2.2rem; font-size: 1.05rem; }
+  .loupe svg { width: 1rem; height: 1rem; }
+}
+
+.dialogue-recherche {
+  position: fixed;
+  inset: auto;
+  top: calc(0.6rem + env(safe-area-inset-top, 0px));
+  left: 0.5rem;
+  right: 0.5rem;
+  margin: 0 auto;
+  width: min(100% - 1rem, 26rem);
+  max-height: min(72vh, 30rem);
+  padding: 0.6rem 0.6rem 0.5rem;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0.25rem 0.25rem 0.25rem 1rem;
+  background: linear-gradient(to bottom, rgba(104, 20, 26, 0.96), rgba(204, 42, 46, 0.96));
+  color: #1f1517;
+  scrollbar-color: #8a7676 #e2d1d1;
+}
+
+.dialogue-recherche::backdrop { background: rgba(4, 8, 21, 0.45); }
+
+.recherche-tete { display: flex; align-items: center; gap: 0.45rem; }
+
+#champ-recherche {
+  flex: 1;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.8rem;
+  border: 0.16rem solid transparent;
+  border-radius: 0.25rem 0.25rem 0.25rem 0.85rem;
+  background:
+    linear-gradient(#e2d1d1, #e2d1d1) padding-box,
+    linear-gradient(to bottom, rgba(104, 20, 26, 0.94), rgba(204, 42, 46, 0.94)) border-box;
+  color: #1f1517;
+  font: inherit;
+  font-size: 1rem;
+}
+
+#champ-recherche::placeholder { color: rgba(31, 21, 23, 0.5); }
+#champ-recherche:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+
+.recherche-compte {
+  margin: 0.45rem 0 0.3rem;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #e2d1d1;
+  min-height: 1rem;
+}
+
+.recherche-resultats { display: grid; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+
+/* Un résultat : nom à gauche, précision à droite, sur une ligne compacte. */
+.resultat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.42rem 0.6rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: rgba(226, 209, 209, 0.16);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.resultat:hover,
+.resultat.actif { background: #e2d1d1; }
+.resultat:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+
+.resultat .nom { font-size: 0.95rem; font-weight: 700; }
+.resultat .precision { font-size: 0.72rem; opacity: 0.72; text-align: right; }
+.resultat.actif .precision { opacity: 0.85; }
+.resultat .sous-horizon { font-size: 0.68rem; opacity: 0.6; font-style: italic; }

@@ -58,6 +58,9 @@
           </span>
         </div>
       </div>
+      <button type="button" id="btn-recherche" class="engrenage loupe" aria-label="Rechercher un astre" aria-haspopup="dialog" aria-controls="dialogue-recherche">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M15.2 15.2 20.4 20.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+      </button>
       <button type="button" id="btn-reglages" class="engrenage" aria-label="Réglages de la carte"><span aria-hidden="true">⚙️</span></button>
     </div>
 
@@ -78,6 +81,10 @@
   </div>
 
   <aside id="fiche" class="fiche" role="dialog" aria-labelledby="fiche-titre" hidden>
+    <figure id="fiche-figure" class="fiche-figure" hidden>
+      <img id="fiche-photo" class="fiche-photo" alt="" decoding="async">
+      <figcaption id="fiche-credit" class="fiche-credit"></figcaption>
+    </figure>
     <div class="fiche-tete">
       <div>
         <h2 id="fiche-titre"></h2>
@@ -93,6 +100,17 @@
       <a id="fiche-savoir" class="bouton lien" target="_blank" rel="noopener noreferrer" hidden>En savoir plus</a>
     </div>
   </aside>
+
+  <dialog id="dialogue-recherche" class="dialogue-recherche" aria-label="Rechercher un astre">
+    <div class="recherche-tete">
+      <label class="cache" for="champ-recherche">Nom d'un astre</label>
+      <input id="champ-recherche" type="search" placeholder="Véga, M31, Jupiter, NGC 7000…"
+        autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button id="btn-fermer-recherche" class="bouton-croix" type="button" aria-label="Fermer la recherche">✕</button>
+    </div>
+    <p id="recherche-compte" class="recherche-compte" role="status"></p>
+    <ul id="recherche-resultats" class="recherche-resultats"></ul>
+  </dialog>
 
   <dialog id="dialogue-carte" aria-label="Réglages de la carte">
     <div class="reglages-tete">
@@ -142,6 +160,7 @@
   <script src="js/astro.js"></script>
   <script src="js/paysage.js"></script>
   <script src="js/profond-images.js"></script>
+  <script src="js/corps-images.js"></script>
   <script src="js/ciel.js"></script>
 </body>
 </html>

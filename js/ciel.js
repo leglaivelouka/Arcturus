@@ -63,6 +63,7 @@
   const etoiles = { n: 0, x: null, y: null, z: null, mag: null, ci: null, raDeg: null, decDeg: null, couleur: [] };
   const detailsEtoiles = new Map(); // clé "ra_dec" -> [ra, dec, désignation, constellation, type spectral, distance en a.l., hip]
   const nomsParCle = new Map();     // clé "ra_dec" -> nom propre
+  const indiceEtoile = new Map();   // clé "ra_dec" -> indice dans les tableaux d'étoiles
   let noms = []; // { vx, vy, vz, nom, mag }
   const profond = { n: 0, x: null, y: null, z: null, mag: null, magConnue: null, raDeg: null, decDeg: null, maj: null, min: null, pa: null, famille: [], nom: [], commun: [] };
   const constellations = { n: 0, x: null, y: null, z: null, sx: null, sy: null, vis: null, polylignes: [], noms: [] };
@@ -130,6 +131,8 @@
 
   function preparerNoms(liste, etoilesBrutes) {
     const magParCle = new Map(etoilesBrutes.map((s) => [s[0] + "_" + s[1], s[2]]));
+    indiceEtoile.clear();
+    etoilesBrutes.forEach((s, i) => indiceEtoile.set(s[0] + "_" + s[1], i));
     noms = liste.map(([ra, dec, nom]) => {
       const v = vecteurEquatorial(ra, dec);
       return { vx: v[0], vy: v[1], vz: v[2], nom, mag: magParCle.has(ra + "_" + dec) ? magParCle.get(ra + "_" + dec) : 3 };
@@ -151,6 +154,7 @@
       preparerNoms(donnees.noms || [], donnees.etoiles);
       for (const nom of donnees.noms || []) nomsParCle.set(nom[0] + "_" + nom[1], nom[2]);
       for (const det of donnees.details || []) detailsEtoiles.set(det[0] + "_" + det[1], det);
+      oublierIndex();
     } catch {
       preparer(ETOILES_DEMO.map(([ra, dec, mag, ci]) => [ra * 15, dec, mag, ci]));
       ajouterMessage("Catalogue d'étoiles absent : affichage de démonstration (20 étoiles).");
@@ -249,6 +253,7 @@
       const rep = await fetch("data/ciel-profond.json");
       if (!rep.ok) throw new Error("HTTP " + rep.status);
       preparerProfond((await rep.json()).objets);
+      oublierIndex();
     } catch {
       ajouterMessage("Galaxies et nébuleuses absentes : ouvre outils/convertir-profond.html pour les créer.");
     }
@@ -1555,6 +1560,20 @@ void main() {
     Vol: "Poisson volant", Vul: "Petit Renard",
   };
   const FAMILLES_FR = { G: "Galaxie", OC: "Amas ouvert", GC: "Amas globulaire", PN: "Nébuleuse planétaire", N: "Nébuleuse", SNR: "Rémanent de supernova" };
+  /* Noms français des objets les plus connus : OpenNGC ne fournit que les noms anglais
+     (« Andromeda Galaxy »), et on tape naturellement « andromède » dans la recherche. */
+  const NOMS_FR = {
+    "M1": "Nébuleuse du Crabe", "M8": "Nébuleuse de la Lagune", "M13": "Grand amas d'Hercule",
+    "M16": "Nébuleuse de l'Aigle", "M17": "Nébuleuse Oméga", "M20": "Nébuleuse Trifide",
+    "M27": "Nébuleuse de l'Haltère", "M31": "Galaxie d'Andromède", "M33": "Galaxie du Triangle",
+    "M42": "Nébuleuse d'Orion", "M44": "Amas de la Crèche", "M45": "Les Pléiades",
+    "M51": "Galaxie du Tourbillon", "M57": "Nébuleuse de l'Anneau", "M63": "Galaxie du Tournesol",
+    "M64": "Galaxie de l'Œil noir", "M76": "Petit Haltère", "M81": "Galaxie de Bode",
+    "M82": "Galaxie du Cigare", "M83": "Galaxie du Moulinet austral", "M97": "Nébuleuse du Hibou",
+    "M101": "Galaxie du Moulinet", "M104": "Galaxie du Sombrero",
+    "NGC 7000": "Nébuleuse Amérique du Nord", "NGC 6960": "Dentelles du Cygne",
+    "NGC 7293": "Nébuleuse de l'Hélice",
+  };
   const TYPES_PLANETES = {
     Mercury: "Planète tellurique", Venus: "Planète tellurique", Mars: "Planète tellurique", Jupiter: "Planète géante gazeuse",
     Saturn: "Planète géante gazeuse, avec anneaux", Uranus: "Planète géante de glaces", Neptune: "Planète géante de glaces",
@@ -1704,7 +1723,8 @@ void main() {
     const min = profond.min[i];
     const taille = maj >= 60 ? `${nf(maj / 60)}° × ${nf(min / 60)}°` : `${nf(maj)}′ × ${nf(min)}′`;
     const lignes = [["Magnitude", profond.magConnue[i] ? nf(profond.mag[i], 1) : "non mesurée"], ["Taille apparente", taille]];
-    if (profond.commun[i]) lignes.push(["Nom courant", profond.commun[i]]);
+    const nomCourant = NOMS_FR[profond.nom[i]] || profond.commun[i];
+    if (nomCourant) lignes.push(["Nom courant", nomCourant]);
     lignes.push(["Coordonnées (J2000)", `${fmtAD(profond.raDeg[i])}, ${fmtDec(profond.decDeg[i])}`]);
     return {
       titre: profond.nom[i],
@@ -1834,6 +1854,35 @@ void main() {
     }
   }
 
+  /* Photo réelle du corps (Soleil, Lune, planète). Les autres astres n'en ont pas :
+     la figure est alors masquée et la fiche garde sa mise en page habituelle. */
+  function afficherPhotoFiche(id) {
+    const figure = $("fiche-figure");
+    const img = $("fiche-photo");
+    const credit = $("fiche-credit");
+    if (!figure || !img) return;
+    const p = id && window.CorpsImages ? window.CorpsImages.photo(id) : null;
+    if (!p) {
+      figure.hidden = true;
+      img.alt = "";
+      credit.textContent = "";
+      return;
+    }
+    img.src = p.src;
+    img.alt = p.legende;
+    credit.textContent = window.CorpsImages.credit(id);
+    figure.hidden = false;
+  }
+
+  /* Identifiant du corps dont on peut montrer la photo, ou null. */
+  function idCorps(obj) {
+    if (!obj) return null;
+    if (obj.genre === "lune") return "Moon";
+    if (obj.genre === "soleil") return "Sun";
+    if (obj.genre === "planete") return obj.id;
+    return null;
+  }
+
   function rendreFiche() {
     const f = ficheCourante;
     if (!f) return;
@@ -1870,6 +1919,7 @@ void main() {
     selection = obj;
     $("fiche-titre").textContent = fiche.titre;
     $("fiche-sous").textContent = fiche.sous;
+    afficherPhotoFiche(idCorps(obj));
     $("fiche-detail").hidden = !(obj && (obj.genre === "planete" || obj.genre === "lune" || obj.genre === "soleil"));
     const lien = $("fiche-savoir");
     lien.hidden = !fiche.wiki; // pas de lien pour une étoile faible sans nom ni numéro
@@ -1889,6 +1939,8 @@ void main() {
     selection = null;
     $("fiche").hidden = true;
     $("fiche-detail").hidden = true;
+    const figure = $("fiche-figure");
+    if (figure) figure.hidden = true; // la prochaine fiche choisira sa propre photo
     $("horloge").hidden = !$("panneau").hidden; // l'heure revient, sauf si le panneau est ouvert
     aRedessiner = true;
   }
@@ -2140,6 +2192,229 @@ void main() {
       astreSuivi.fiche = ficheCourante;
     }
   }
+
+  /* ---------- Recherche d'un astre ----------
+     Le catalogue déjà chargé sert d'index : étoiles nommées, objets du ciel profond, planètes,
+     Lune et Soleil. Aucune requête supplémentaire. */
+  const normaliserNom = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  let indexRecherche = null;   // construit au premier usage, après le chargement des données
+  let resultatsRecherche = []; // objets affichés dans la liste
+  let actifRecherche = -1;     // ligne sélectionnée au clavier
+
+  function construireIndex() {
+    if (indexRecherche) return indexRecherche;
+    const liste = [];
+
+    /* Étoiles ayant un nom propre (le même jeu que la page catalogue). */
+    for (const [cle, nom] of nomsParCle) {
+      const i = indiceEtoile.get(cle);
+      if (i === undefined) continue;
+      const det = detailsEtoiles.get(cle);
+      const parties = ["Étoile"];
+      if (det && det[3]) parties.push(CONSTELLATIONS_FR[det[3]] || det[3]);
+      liste.push({ genre: "etoile", i, nom, detail: parties.join(" · "), mag: etoiles.mag[i] });
+    }
+
+    /* Objets du ciel profond : désignation, nom français, nom courant anglais, « Messier 31 ». */
+    for (let i = 0; i < profond.n; i++) {
+      const nom = profond.nom[i];
+      if (!nom) continue;
+      const francais = NOMS_FR[nom] || "";
+      const commun = profond.commun[i] || "";
+      const parties = [FAMILLES_FR[profond.famille[i]] || "Objet du ciel profond"];
+      if (francais || commun) parties.push(francais || commun);
+      if (profond.magConnue[i]) parties.push("magnitude " + nf(profond.mag[i], 1));
+      const alias = [];
+      const messier = /^M(\d+)$/.exec(nom);
+      if (messier) alias.push("Messier " + messier[1]);
+      if (francais) alias.push(francais);
+      if (commun && normaliserNom(commun) !== normaliserNom(nom)) alias.push(commun);
+      liste.push({ genre: "profond", i, nom, detail: parties.join(" · "), mag: profond.mag[i], alias });
+    }
+
+    /* Planètes, Lune et Soleil. */
+    for (const c of CORPS) liste.push({ genre: "planete", id: c.id, nom: c.nom, detail: TYPES_PLANETES[c.id] || "Planète", mag: -2 });
+    liste.push({ genre: "lune", nom: "Lune", detail: "Satellite naturel de la Terre", mag: -12 });
+    liste.push({ genre: "soleil", nom: "Soleil", detail: "Étoile", mag: -26 });
+
+    for (const e of liste) e.cibles = [e.nom, ...(e.alias || [])].map(normaliserNom);
+    indexRecherche = liste;
+    return liste;
+  }
+
+  /* Chaque mot de la recherche doit commencer un mot du nom. Un mot d'une seule lettre doit
+     être un mot entier, sinon « m 31 » accrocherait « MWSC 3171 ». */
+  function motsCorrespondent(nomNormalise, mots) {
+    const decoupes = nomNormalise.split(" ").filter(Boolean);
+    return mots.every((m) => decoupes.some((w) => (m.length === 1 ? w === m : w.startsWith(m))));
+  }
+
+  /* Résultats classés : nom exact, puis début de nom, puis mots reconnus, puis contenu ;
+     à égalité, l'astre le plus brillant d'abord. */
+  function chercherAstres(texte) {
+    const q = normaliserNom(texte);
+    if (!q) return [];
+    const mots = q.split(" ");
+    const trouves = [];
+    for (const e of construireIndex()) {
+      const qCompact = q.replace(/ /g, "");
+      let score = Infinity;
+      for (const c of e.cibles) {
+        if (c === q || c.replace(/ /g, "") === qCompact) score = Math.min(score, 0);
+        else if (c.startsWith(q)) score = Math.min(score, 1);
+        else if (motsCorrespondent(c, mots)) score = Math.min(score, 2);
+        else if (c.includes(q)) score = Math.min(score, 3);
+      }
+      if (score < Infinity) trouves.push({ e, score });
+    }
+    trouves.sort((a, b) => a.score - b.score || (a.e.mag ?? 99) - (b.e.mag ?? 99));
+    return trouves.slice(0, 12).map((t) => t.e);
+  }
+
+  /* Position à l'horizon d'un résultat, pour savoir s'il est visible maintenant. */
+  function horizonDeLObjet(o, date) {
+    try {
+      return horizonDeLObjetSansGarde(o, date);
+    } catch {
+      return null; // bibliothèque d'éphémérides absente : on affiche le résultat sans hauteur
+    }
+  }
+
+  function horizonDeLObjetSansGarde(o, date) {
+    const lst = Astro.tempsSideralLocal(date, position.lon);
+    if (o.genre === "etoile") return vecteurHorizonJ2000(etoiles.x[o.i], etoiles.y[o.i], etoiles.z[o.i], date);
+    if (o.genre === "profond") return vecteurHorizonJ2000(profond.x[o.i], profond.y[o.i], profond.z[o.i], date);
+    if (o.genre === "soleil") {
+      const s = Astro.positionSoleil(date);
+      return s ? Astro.versHorizon(s.ra, s.dec, position.lat, lst) : null;
+    }
+    if (o.genre === "lune") {
+      const l = calculerCorps(date) ? calculerCorps(date).lune : null;
+      return l ? Astro.versHorizon(l.ra, l.dec, position.lat, lst) : null;
+    }
+    const p = calculerCorps(date).planetes.find((c) => c.id === o.id);
+    return p ? Astro.versHorizon(p.ra, p.dec, position.lat, lst) : null;
+  }
+
+  function dessinerResultats() {
+    const liste = $("recherche-resultats");
+    const compte = $("recherche-compte");
+    liste.replaceChildren();
+    actifRecherche = -1;
+    if (!resultatsRecherche.length) {
+      const texte = $("champ-recherche").value.trim();
+      compte.textContent = texte ? "Aucun astre ne correspond." : "Écris le nom d'un astre : Véga, M31, Jupiter…";
+      return;
+    }
+    compte.textContent = resultatsRecherche.length === 1 ? "1 astre" : resultatsRecherche.length + " astres";
+    const date = heureSimulee();
+    const fragment = document.createDocumentFragment();
+    resultatsRecherche.forEach((o, rang) => {
+      const li = document.createElement("li");
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "resultat";
+      bouton.dataset.rang = String(rang);
+
+      const nom = document.createElement("span");
+      nom.className = "nom";
+      nom.textContent = o.nom;
+      const precision = document.createElement("span");
+      precision.className = "precision";
+      const v = horizonDeLObjet(o, date);
+      const alt = v ? Astro.azimutHauteur(v).alt : null;
+      precision.textContent = alt !== null && alt < 0 ? o.detail + " · " : o.detail;
+      if (alt !== null && alt < 0) {
+        const bas = document.createElement("span");
+        bas.className = "sous-horizon";
+        bas.textContent = "sous l'horizon";
+        precision.append(bas);
+      }
+      bouton.append(nom, precision);
+      bouton.addEventListener("click", () => localiserAstre(o));
+      li.append(bouton);
+      fragment.append(li);
+    });
+    liste.append(fragment);
+  }
+
+  function surlignerResultat(rang) {
+    const boutons = $("recherche-resultats").querySelectorAll(".resultat");
+    if (!boutons.length) return;
+    actifRecherche = (rang + boutons.length) % boutons.length;
+    boutons.forEach((b, i) => b.classList.toggle("actif", i === actifRecherche));
+    boutons[actifRecherche].scrollIntoView({ block: "nearest" });
+  }
+
+  /* Centre la carte sur l'astre et ouvre sa fiche. */
+  function localiserAstre(o) {
+    fermerRecherche();
+    if (!panneau.hidden) fermerPanneau();
+    if (o.genre === "etoile" || o.genre === "profond" || o.genre === "planete"
+        || o.genre === "lune" || o.genre === "soleil") {
+      ouvrirFiche(o);
+    }
+    /* Sous l'horizon, le paysage masque l'astre : on le dit, et on donne l'heure de son lever.
+       Sans cette phrase, la carte semblerait ne rien avoir fait. */
+    const v = horizonDeLObjet(o, heureSimulee());
+    const hauteurAstre = v ? Astro.azimutHauteur(v).alt : null;
+    if (hauteurAstre !== null && hauteurAstre < -0.5 && ficheCourante) {
+      const lever = (ficheCourante.horaires || []).find(([libelle]) => libelle === "Lever");
+      const quand = lever && lever[1] !== "pas aujourd'hui" ? ` Il se lève à ${lever[1]}.` : "";
+      ficheCourante.note = (ficheCourante.note ? ficheCourante.note + " " : "")
+        + "Sous l'horizon à cette heure." + quand + " Avance l'heure pour le voir.";
+      rendreFiche();
+    }
+    suivreSelection();
+    /* Champ ramené à une valeur lisible : à 120° de champ, une galaxie reste invisible. */
+    const champVise = o.genre === "etoile" || o.genre === "profond" ? Math.min(vue.fov, 40) : Math.min(vue.fov, 20);
+    centrage = { t0: performance.now(), duree: 650, az0: vue.az, alt0: vue.alt };
+    if (champVise < vue.fov) {
+      animation = { t0: performance.now(), duree: 650, az0: vue.az, dAz: 0, alt0: vue.alt, alt1: vue.alt, fov0: vue.fov, fov1: champVise };
+    }
+    aRedessiner = true;
+  }
+
+  function ouvrirRecherche() {
+    const dialogue = $("dialogue-recherche");
+    if (!dialogue || dialogue.open) return;
+    $("champ-recherche").value = "";
+    resultatsRecherche = [];
+    dessinerResultats();
+    dialogue.showModal();
+    $("champ-recherche").focus();
+  }
+
+  function fermerRecherche() {
+    const dialogue = $("dialogue-recherche");
+    if (dialogue && dialogue.open) dialogue.close();
+  }
+
+  $("btn-recherche").addEventListener("click", ouvrirRecherche);
+  $("btn-fermer-recherche").addEventListener("click", fermerRecherche);
+
+  $("champ-recherche").addEventListener("input", (e) => {
+    resultatsRecherche = chercherAstres(e.target.value);
+    dessinerResultats();
+  });
+
+  $("champ-recherche").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); surlignerResultat(actifRecherche + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); surlignerResultat(actifRecherche - 1); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      const o = resultatsRecherche[actifRecherche >= 0 ? actifRecherche : 0];
+      if (o) localiserAstre(o);
+    } else if (e.key === "Escape") {
+      e.stopPropagation(); // sinon la touche refermerait aussi le panneau des réglages
+      fermerRecherche();
+    }
+  });
+
+  /* Le catalogue arrive après l'ouverture de la page : on jette l'index périmé. */
+  function oublierIndex() { indexRecherche = null; }
 
   $("fiche-fermer").addEventListener("click", fermerFiche);
   $("fiche-centrer").addEventListener("click", centrerSurSelection);

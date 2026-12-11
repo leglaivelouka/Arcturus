@@ -19,6 +19,10 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     au rythme nécessaire pour que son défilement reste fluide (jusqu'à 60 fps à fort zoom), et non
     plus une fois par seconde. À 40° et ×1, le déplacement réel est de 0,08 px/s : aucun redessin continu.
     La cadence est aussi plafonnée par le coût mesuré du tracé, pour ne pas saccader sur machine lente.
+- `js/corps-images.js` + `data/corps/` : photos réelles du Soleil, de la Lune et des planètes,
+  affichées dans la fiche de l'astre (`#fiche-figure`). Crédits inscrits dans le module (aucune
+  requête, donc rien ne peut manquer en ligne) ; images du domaine public, voir CREDITS.md.
+  Le rendu rapproché de la carte reste procédural : lui seul montre la phase et la rotation.
 - `js/profond-images.js` + `data/profond/` : vignettes réelles DSS2 des galaxies et nébuleuses
   (générées par `outils/images-ciel-profond.mjs`, champ et orientation connus, calées sur les
   coordonnées de l'objet, fondu « screen »). Réglage `photos` pour les masquer.
@@ -34,3 +38,12 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     Rayon du fondu adapté à la taille de l'objet (`debutFondu`) ; appliqué à la génération par
     `outils/images-ciel-profond.mjs` et rejouable sur l'existant par `outils/adoucir-vignettes.mjs`.
     Le champ `adouci` du manifeste retient le rayon appliqué.
+- `#btn-recherche` (loupe) et `#dialogue-recherche` : recherche d'un astre dans le catalogue déjà chargé.
+  - Index construit à la volée (`construireIndex`) depuis `nomsParCle` + `indiceEtoile`, `profond`,
+    `CORPS`, plus « Lune » et « Soleil » ; invalidé par `oublierIndex()` après chaque chargement.
+  - `NOMS_FR` fournit les noms français des objets célèbres (OpenNGC n'a que l'anglais) ; la fiche
+    affiche aussi ce nom en « Nom courant ».
+  - Classement exact → préfixe → mots (`motsCorrespondent`, lettre seule = mot entier) → contenu ;
+    à égalité l'astre le plus brillant d'abord, 12 résultats maximum.
+  - `localiserAstre` ouvre la fiche, suit l'astre et réduit le champ (≤40°, ≤20° pour les corps).
+    Sous l'horizon, la fiche ajoute une note avec l'heure de lever.
