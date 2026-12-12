@@ -360,8 +360,11 @@
     const données = info(id, date, lieu);
     if (!données) return null;
     const doux = !!(options && options.adoucir); // limbe estompé (atmosphère)
+    /* `minimumCss` : plancher en pixels CSS, pour qu'un astre minuscule garde une vraie image
+       (la Lune dézoomée) au lieu d'une simple pastille. */
+    const minimumCss = (options && options.minimumCss) || 0;
     const marge = données.marge;
-    const rayonCible = Math.min(420, Math.max(8, rayonCss * ratio));
+    const rayonCible = Math.min(420, Math.max(8, Math.max(rayonCss, minimumCss) * ratio));
     /* Taille arrondie : le sprite est réutilisé pendant un zoom continu. */
     const pas = rayonCible > 200 ? 16 : rayonCible > 60 ? 6 : 2;
     const rayonArrondi = Math.ceil(rayonCible / pas) * pas;
@@ -434,9 +437,10 @@
           let facteur;
           if (id === "Sun") facteur = (0.55 + 0.55 * Math.pow(z, 0.5)) * (0.74 + 0.26 * Math.pow(z, 0.5));
           else if (avecCarte) {
-            /* La carte est un albédo déjà lumineux : éclairage lambertien doux, un peu de
-               lumière cendrée côté nuit pour garder le disque repérable. */
-            facteur = (0.045 + 1.06 * Math.pow(Math.max(0, mu), 0.82)) * (0.9 + 0.1 * Math.sqrt(z));
+            /* La carte est un albédo déjà lumineux : éclairage lambertien doux. La lumière
+               cendrée (Terre qui éclaire la face nuit) garde le disque repérable même à la
+               nouvelle Lune, sans concurrencer le croissant. */
+            facteur = 1.45 * (0.17 + Math.pow(Math.max(0, mu), 0.82)) * (0.9 + 0.1 * Math.sqrt(z));
           } else facteur = (0.05 + 1.5 * Math.max(0, mu)) * (0.74 + 0.26 * Math.pow(z, 0.5));
           /* Un liseré d'un pixel évite une occlusion nette ; l'atmosphère l'élargit. */
           const bord = 1 - Math.sqrt(r2);

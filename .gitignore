@@ -158,3 +158,6 @@ arcturus-github.zip
 # Paquets de transfert vers GitHub
 arcturus-*.zip
 .dernier-paquet
+
+# Images de contrôle générées pour la conversation (pas des fichiers du site)
+/artifacts/

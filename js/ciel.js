@@ -1079,20 +1079,28 @@ void main() {
     const pv = versEcran(voisin, base, echelle, cx, cy);
     const theta = pv ? Math.atan2(pv[1] - p[1], pv[0] - p[0]) : 0;
 
-    if (rayonReel > 12 && window.PlaneteRendu) {
-      if (reglages.atmosphere) dessinerHaloLune(p, rayonReel, l.phase, Astro.azimutHauteur(vLune).alt);
-      const rayon = dessinerDisque("Moon", null, p, rayonReel, 9, heureSimulee(), reglages.atmosphere);
-      if (reglages.noms) {
-        ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
-        ctx.fillText("Lune", p[0] + rayon + 5, p[1] - 5);
+    /* La Lune garde toujours sa vraie carte, même dézoomée : un plancher de 9 px la rend
+       repérable, mais on ne retombe jamais sur le disque blanc uni d'autrefois. */
+    const rayonAffiche = Math.max(9, rayonReel);
+    if (window.PlaneteRendu) {
+      const sprite = window.PlaneteRendu.image("Moon", heureSimulee(), position, rayonAffiche, ratio,
+        { adoucir: reglages.atmosphere, minimumCss: 9 });
+      if (sprite) {
+        if (reglages.atmosphere) dessinerHaloLune(p, sprite.rayonCss, l.phase, Astro.azimutHauteur(vLune).alt);
+        const r = sprite.rayonCss * sprite.marge;
+        ctx.drawImage(sprite.canvas, p[0] - r, p[1] - r, r * 2, r * 2);
+        if (reglages.noms) {
+          ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
+          ctx.fillText("Lune", p[0] + sprite.rayonCss + 5, p[1] - 5);
+        }
+        return;
       }
-      return;
     }
-    const rayon = Math.max(9, rayonReel);
-    dessinerLune(p[0], p[1], rayon, l.phase, theta);
+    /* Module de rendu absent : ancien disque dessiné, pour que la Lune reste visible. */
+    dessinerLune(p[0], p[1], rayonAffiche, l.phase, theta);
     if (reglages.noms) {
       ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
-      ctx.fillText("Lune", p[0] + rayon + 5, p[1] - 5);
+      ctx.fillText("Lune", p[0] + rayonAffiche + 5, p[1] - 5);
     }
   }
 

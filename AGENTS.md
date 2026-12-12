@@ -52,6 +52,9 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
   - `repereLune(n, spin)` suit la formule IAU (Rz(α₀+90°)·Rx(90°−δ₀)·Rz(W)) : face visible, terminateur
     et libration tombent juste. Le pôle vient de `RotationAxis().north` — son champ `ra` est en **heures**,
     pas en degrés (l'ancien code donnait un pôle faux, sans conséquence visible sur les bandes).
+  - Le sprite texturé est utilisé **à tous les zooms** (`options.minimumCss: 9`) : dézoomée, la Lune
+    garde sa carte au lieu de l'ancien disque blanc uni (`dessinerLune` ne sert plus que de repli si
+    le module manque). Lumière cendrée (`0.17`) et gain `1.45` pour rester repérable même à la nouvelle Lune.
   - Repli automatique sur la texture procédurale tant que la carte n'est pas décodée (`etatTextureLune()`).
   - Réglage « Atmosphère » : limbe fondu sur ~4 px et halo lunaire (`dessinerHaloLune`, plus dense quand
     l'astre est bas et la phase forte), clé de cache sprite `doux` pour ne pas mélanger les deux versions.
