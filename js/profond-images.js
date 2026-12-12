@@ -27,6 +27,7 @@
   const FAMILLES = new Set(["G", "N", "PN", "SNR"]);
 
   const entrees = new Map();     // nom -> { etat, img, fov }
+  const masques = new Map();     // nom -> copie hors écran au bord effacé (cache borné)
   const file = [];               // noms en attente de téléchargement
   let enCours = 0;
   let manifeste = null;          // null = pas encore tenté ; {} = indisponible
@@ -133,6 +134,70 @@
     return [cx + (M[0] * x + M[1] * y + M[2] * z) * k, cy - (M[3] * x + M[4] * y + M[5] * z) * k];
   }
 
+  /* Bord des vignettes : effacement complémentaire, appliqué à l'affichage.
+     Les fichiers ont déjà leurs bords fondus vers le noir, mais ce fondu s'arrête au ras du
+     cadre : sur un ciel clair, ou quand la nébuleuse remplit l'image, le carré reste devinable.
+     On ajoute donc un second fondu, plus large et circulaire, cuit une seule fois par image dans
+     une copie hors écran. Le départ du fondu suit la taille de l'objet, pour ne pas éteindre sa
+     lumière : M31 ou M42 gardent tout leur disque, seul le champ alentour s'efface. */
+  const BORD_MARGE = 0.05;      // au-delà du demi-grand axe de l'objet
+  const BORD_MIN = 0.5, BORD_MAX = 0.78, BORD_FIN = 0.9;
+  const MASQUES_MAX = 48;       // copies gardées en mémoire (~0,8 Mo chacune)
+
+  /* Rayon (fraction du demi-côté) où commence l'effacement. `f` = demi-grand axe de l'objet,
+     lui aussi en fraction du demi-côté. */
+  function bordDebut(f) {
+    const taille = f > 0 ? f : 0.5;
+    return Math.min(BORD_MAX, Math.max(BORD_MIN, taille + BORD_MARGE));
+  }
+
+  /* Copie de la vignette dont le bord s'efface en douceur : dégradé circulaire de transparence
+     (smoothstep approché par douze paliers), composé directement sur le canevas. Pas de lecture
+     de pixels, donc pas de coût notable ni de blocage quand la page est ouverte en file://. */
+  const BORD_PALIERS = 12;
+
+  function masquee(entree, f) {
+    const img = entree.img;
+    const cote = Math.max(32, img.naturalWidth || 448);
+    const toile = document.createElement("canvas");
+    toile.width = toile.height = cote;
+    const c = toile.getContext("2d");
+    c.drawImage(img, 0, 0, cote, cote);
+
+    const debut = bordDebut(f);
+    const fin = Math.min(BORD_FIN, debut + 0.3);
+    const demi = cote / 2;
+    const degrade = c.createRadialGradient(demi, demi, debut * demi, demi, demi, fin * demi);
+    degrade.addColorStop(0, "rgba(0, 0, 0, 1)");
+    for (let k = 1; k < BORD_PALIERS; k++) {
+      const t = k / BORD_PALIERS;
+      degrade.addColorStop(t, `rgba(0, 0, 0, ${(1 - t * t * (3 - 2 * t)).toFixed(4)})`);
+    }
+    degrade.addColorStop(1, "rgba(0, 0, 0, 0)");
+    c.globalCompositeOperation = "destination-in";
+    c.fillStyle = degrade;
+    c.fillRect(0, 0, cote, cote);
+    toile.__src = entree.src;   // pour les bancs de test hors navigateur
+    return toile;
+  }
+
+  /* Copie masquée de l'objet, gardée en mémoire (les dernières utilisées seulement). */
+  function sourceDe(entree, f) {
+    const gardee = masques.get(entree.nom);
+    if (gardee) { masques.delete(entree.nom); masques.set(entree.nom, gardee); return gardee; }
+    if (entree.sansMasque) return entree.img;
+    let toile;
+    try {
+      toile = masquee(entree, f);
+    } catch (erreur) {
+      entree.sansMasque = true;   // définitif : on garde le bord d'origine, rien ne casse
+      return entree.img;
+    }
+    if (masques.size >= MASQUES_MAX) masques.delete(masques.keys().next().value);
+    masques.set(entree.nom, toile);
+    return toile;
+  }
+
   /* Dessine la vignette de l'objet i de `profond`. Renvoie true si elle a été dessinée. */
   function dessiner(ctx, M, profond, i, echelle, cx, cy, opacite, largeurEcran) {
     const nom = profond.nom[i];
@@ -161,13 +226,15 @@
     const rotation = q ? Math.atan2(q[1] - p[1], q[0] - p[0]) + Math.PI / 2 : 0;
 
     /* « screen » : le fond noir des relevés disparaît et la lumière s'ajoute au ciel déjà tracé,
-       au lieu de couvrir les étoiles par un carré sombre. */
+       au lieu de couvrir les étoiles par un carré sombre. La copie utilisée a son bord effacé. */
+    const f = (Math.max(profond.maj[i] || 0.4, 0.05) / 60) / v.fov;
+    const source = sourceDe(v, f);
     ctx.save();
     ctx.globalAlpha = opacite;
     ctx.globalCompositeOperation = "screen";
     ctx.translate(p[0], p[1]);
     ctx.rotate(rotation);
-    ctx.drawImage(v.img, -taille / 2, -taille / 2, taille, taille);
+    ctx.drawImage(source, -taille / 2, -taille / 2, taille, taille);
     ctx.restore();
     return true;
   }
@@ -191,7 +258,6 @@
 
   function surPrise(callback) { surChargement = callback; }
   function surEtatSuivi(callback) { surEtat = callback; }
-
   racine.ProfondImages = { charger, vignette, dessiner, chargee, aPhoto, preparerVisibles, surPrise, surEtat: surEtatSuivi, etat };
   if (typeof module !== "undefined") module.exports = racine.ProfondImages;
 })(typeof window !== "undefined" ? window : globalThis);

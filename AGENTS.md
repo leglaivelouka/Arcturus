@@ -38,6 +38,11 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
     Rayon du fondu adapté à la taille de l'objet (`debutFondu`) ; appliqué à la génération par
     `outils/images-ciel-profond.mjs` et rejouable sur l'existant par `outils/adoucir-vignettes.mjs`.
     Le champ `adouci` du manifeste retient le rayon appliqué.
+  - Second fondu, à l'affichage (`masquee` dans js/profond-images.js) : dégradé circulaire de
+    transparence composé en `destination-in` sur une copie hors écran. Le départ suit la taille de
+    l'objet (`bordDebut`, 0,5 à 0,78 du demi-côté) pour ne pas éteindre M31/M42 ; les copies sont
+    gardées dans un cache borné (`MASQUES_MAX`). Aucune lecture de pixels : pas de blocage en
+    `file://`. Repli sur l'image brute si le canevas refuse (`entree.sansMasque`).
 - `#btn-recherche` (loupe) et `#dialogue-recherche` : recherche d'un astre dans le catalogue déjà chargé.
   - Index construit à la volée (`construireIndex`) depuis `nomsParCle` + `indiceEtoile`, `profond`,
     `CORPS`, plus « Lune » et « Soleil » ; invalidé par `oublierIndex()` après chaque chargement.
