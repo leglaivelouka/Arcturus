@@ -58,3 +58,11 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
   - Repli automatique sur la texture procédurale tant que la carte n'est pas décodée (`etatTextureLune()`).
   - Réglage « Atmosphère » : limbe fondu sur ~4 px et halo lunaire (`dessinerHaloLune`, plus dense quand
     l'astre est bas et la phase forte), clé de cache sprite `doux` pour ne pas mélanger les deux versions.
+- Ciel profond et magnitude : `opaciteProfond(mag, magMax)` (js/ciel.js) règle l'opacité des
+  vignettes **et** des repères d'après le réglage « Visibles jusqu'à la magnitude ».
+  - `magMax = magLimite + 4.5` (de 7,5 à 11) : la partie fixe donne l'échelle d'ensemble
+    (0,2 à 3 → 1 à 6,5), la marge `magMax - mag` efface progressivement les objets proches de
+    leur limite. À magnitude basse, le ciel profond devient donc un souffle (alpha ≈ 0,2),
+    à 6,5 il garde sa présence (jusqu'à 1).
+  - Les étiquettes suivent le même mouvement (`0.35 + 0.65 * opacite`). Ne pas revenir à
+    l'ancienne formule `1.2 - 0.07 * (mag - 4)`, qui ignorait le curseur.

@@ -836,6 +836,20 @@ void main() {
     return Math.min(12, limite + 4.5);
   }
 
+  /* Opacité d'une galaxie ou d'une nébuleuse, en fonction de la magnitude choisie.
+     - La magnitude limite du réglage (3 à 6,5) règle l'intensité d'ensemble : à 6,5 le ciel
+       profond garde toute sa présence, à 3 il devient un souffle, à peine devinable.
+     - Chaque objet s'efface aussi à l'approche de sa propre limite de visibilité (magMax),
+       pour une disparition progressive plutôt qu'une coupure nette.
+     Le produit des deux donne un ciel très estompé dès que la magnitude est basse. */
+  function opaciteProfond(mag, magMax) {
+    /* magMax vaut la magnitude du réglage + 4,5 : de 7,5 (réglage 3) à 11 (réglage 6,5). */
+    const douceur = borner((magMax - 7.5) / 3.5, 0, 1);
+    const marge = borner((magMax - mag) / 2, 0, 1);
+    const base = 0.2 + 0.8 * Math.pow(douceur, 1.3);
+    return base * (0.4 + 0.6 * Math.sqrt(marge));
+  }
+
   /* Photos réelles des galaxies et nébuleuses. Indépendantes des cases galaxies/nébuleuses/amas :
      ce sont des images du ciel, pas des repères de détection. Réglage propre : `photos`. */
   function dessinerPhotos(M, echelle, cx, cy, limite) {
@@ -860,7 +874,7 @@ void main() {
       const sy = cy - (M[3] * x + M[4] * y + M[5] * z) * k;
       if (sx < -80 || sx > largeur + 80 || sy < -80 || sy > hauteur + 80) continue;
 
-      const opacite = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
+      const opacite = opaciteProfond(mag, magMax);
       const dessinee = window.ProfondImages.dessiner(ctx, M, profond, i, echelle, cx, cy, opacite, largeur);
       /* Pas encore chargée : on la met en file, pour qu'elle apparaisse même quand les cases de
          détection sont décochées (aucun symbole ne la demanderait alors). */
@@ -896,10 +910,10 @@ void main() {
       const a = Math.min(1500, Math.max(5, ((profond.maj[i] / 120) * RAD) * k)); // demi grand axe en pixels, 5 px minimum
       const couleur = COULEURS_PROFOND[famille] || "#ffffff";
       ctx.strokeStyle = couleur;
-      const opacite = borner(1.2 - 0.07 * (mag - 4), 0.45, 1);
+      const opacite = opaciteProfond(mag, magMax);
       /* Photo déjà posée dessous : le repère reste discret pour ne pas la masquer. */
       const avecPhoto = reglages.photos && window.ProfondImages && window.ProfondImages.chargee(profond.nom[i]);
-      ctx.globalAlpha = avecPhoto ? borner(opacite * 0.75, 0.3, 0.9) : opacite;
+      ctx.globalAlpha = avecPhoto ? borner(opacite * 0.75, 0.05, 0.9) : opacite;
 
       ctx.beginPath();
       if (famille === "G") {
@@ -934,7 +948,8 @@ void main() {
       ctx.setLineDash([]);
 
       if (reglages.noms && mag <= seuilNom) {
-        ctx.globalAlpha = 1;
+        /* Étiquette discrète elle aussi : à magnitude basse, elle s'estompe avec l'objet. */
+        ctx.globalAlpha = 0.35 + 0.65 * opacite;
         ctx.fillStyle = couleur;
         const texte = vue.fov < 35 && profond.commun[i] ? `${profond.nom[i]} (${profond.commun[i]})` : profond.nom[i];
         ctx.fillText(texte, sx + Math.min(a, 40) + 4, sy - 3);
