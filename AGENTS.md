@@ -63,6 +63,13 @@ Application statique (HTML/CSS/JS), sans build ni dépendance : servir la racine
   - Repli automatique sur la texture procédurale tant que la carte n'est pas décodée (`etatTextureLune()`).
   - Réglage « Atmosphère » : limbe fondu sur ~4 px et halo lunaire (`dessinerHaloLune`, plus dense quand
     l'astre est bas et la phase forte), clé de cache sprite `doux` pour ne pas mélanger les deux versions.
+- Éclat des planètes de jour : `facteurJour(hauteurSoleil, mag)` (js/ciel.js) multiplie l'opacité du
+  disque **et** de son étiquette (`ctx.globalAlpha` autour du tracé).
+  - Facteur 1 tant que le Soleil est sous −6° (crépuscule civil), puis décroissance jusqu'à 1 h de
+    hauteur solaire. Seuil de visibilité `4,6 − 7 × jour` : en plein jour, seul un astre très brillant
+    subsiste (Vénus ≈ 0,13, tout le reste ≈ 0,02, donc invisible). Sous 0,01 la planète n'est plus
+    dessinée du tout. Atmosphère décochée : facteur 1 (le fond reste noir).
+  - La Lune et le Soleil ne sont pas concernés : ils restent réellement visibles en plein jour.
 - Ciel profond et magnitude : `opaciteProfond(mag, magMax)` (js/ciel.js) règle l'opacité des
   vignettes **et** des repères d'après le réglage « Visibles jusqu'à la magnitude ».
   - `magMax = magLimite + 4.5` (de 7,5 à 11) : la partie fixe donne l'échelle d'ensemble

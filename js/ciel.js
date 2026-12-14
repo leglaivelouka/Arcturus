@@ -1059,7 +1059,23 @@ void main() {
     ctx.restore();
   }
 
-  function dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limite) {
+  /* Éclat d'une planète quand le jour monte. Le ciel diurne écrase tout : les planètes perdent
+     leur lumière au point de disparaître, sauf les plus brillantes (Vénus reste devinable en
+     plein jour, comme dans la réalité). Renvoie 1 la nuit, et aussi atmosphère décochée puisque
+     le fond reste alors noir. */
+  function facteurJour(hauteurSoleil, mag) {
+    if (!reglages.atmosphere) return 1;
+    /* 0 tant que le Soleil est sous −6° (fin du crépuscule civil), 1 dès qu'il atteint l'horizon. */
+    const jour = borner((hauteurSoleil + 6) / 6, 0, 1);
+    if (jour <= 0) return 1;
+    /* Magnitude encore devinable dans ce ciel : 4,6 au crépuscule, −2,4 en plein jour. */
+    const seuil = 4.6 - 7 * jour;
+    const marge = borner((seuil - mag) / 2.5, 0, 1);   // 1 : nettement plus brillante que le fond
+    const reste = 0.02 + 0.12 * marge * marge;
+    return 1 - jour * (1 - reste);
+  }
+
+  function dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limite, hauteurSoleil) {
     ctx.font = "12px Poppins, system-ui, sans-serif";
     ctx.textAlign = "left";
     const surEcran = (p) => p && p[0] > -30 && p[0] < largeur + 30 && p[1] > -30 && p[1] < hauteur + 30;
@@ -1069,14 +1085,20 @@ void main() {
       const vp = Astro.versHorizon(pl.ra, pl.dec, position.lat, lstDeg);
       const p = versEcran(vp, base, echelle, cx, cy);
       if (!surEcran(p)) continue;
+      const eclat = facteurJour(hauteurSoleil, pl.mag);
+      /* En plein jour, une planète éteinte n'a plus rien à montrer : on l'omet, nom compris. */
+      if (eclat < 0.01) continue;
       const zc = vp[0] * base.f[0] + vp[1] * base.f[1] + vp[2] * base.f[2];
       const info = window.PlaneteRendu && window.PlaneteRendu.info(pl.id, heureSimulee(), position);
       const rayonReel = info ? Math.tan(info.rayonRad) * echelle * (2 / (1 + zc)) : 0;
+      ctx.save();
+      ctx.globalAlpha = eclat;
       const rayon = dessinerDisque(pl.id, pl.couleur, p, rayonReel, borner(3.6 - 0.5 * pl.mag, 2, 6.5) * boost, heureSimulee());
       if (reglages.noms) {
         ctx.fillStyle = "rgba(255, 236, 190, 0.95)";
         ctx.fillText(pl.nom, p[0] + rayon + 5, p[1] - 5);
       }
+      ctx.restore();
     }
 
     const l = corps.lune;
@@ -1247,7 +1269,7 @@ void main() {
     if (astronomieOk) {
       try {
         corps = calculerCorps(maintenant);
-        dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limiteCorps);
+        dessinerCorps(corps, lstDeg, vSoleil, base, echelle, cx, cy, boost, limiteCorps, hauteurSoleil);
       } catch (erreur) {
         astronomieOk = false;
         ajouterMessage("Planètes et Lune indisponibles : " + erreur.message);
